@@ -54,6 +54,12 @@
     <string name="fbs_delete_warning">Permanently delete this family from Firebase and remove every member. After confirming removal, updated apps keep each phone’s local history and unsynced changes separately saved for export. Cloud data will be deleted.</string>
     <string name="fbs_sign_out">Sign out</string>
     <string name="fbs_conflicts">Changes needing a decision</string>
+    <string name="fbs_conflicts_explanation">Changes from different phones overlap. Review the versions below and keep the one you want, or discard an unwanted change. Resolve these decisions before the waiting changes. Related entries cannot be saved until then.</string>
+    <string name="fbs_account_spending">Spending account</string>
+    <string name="fbs_account_archived">Removed account</string>
+    <string name="fbs_account_active">Active account</string>
+    <string name="fbs_goals_excluded">Excluded from goals</string>
+    <string name="fbs_goals_included">Included in goals</string>
     <string name="fbs_other_phone">Another phone</string>
     <string name="fbs_waiting_change">Waiting for an earlier change to be resolved.</string>
     <string name="fbs_conflict_hint">This change is held until the conflict is resolved.</string>
