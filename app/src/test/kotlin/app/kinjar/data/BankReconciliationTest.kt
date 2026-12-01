@@ -6,6 +6,8 @@ import app.kinjar.domain.BankBalanceAction
 import app.kinjar.domain.CategoryKind
 import app.kinjar.domain.Currency
 import app.kinjar.domain.Money
+import app.kinjar.domain.OperationCodec
+import app.kinjar.ui.sync.familyConflicts
 import app.kinjar.domain.Transaction
 import app.kinjar.domain.TransactionSource
 import app.kinjar.domain.TransactionType
@@ -124,5 +126,41 @@ class BankReconciliationTest {
         l.repo.saveBankDraft(withdrawal, transfer, "card", BankBalanceAction.ALREADY_INCLUDED)
         assertEquals(Money.of("700", Currency.RSD), l.balance())
         assertEquals(Money.of("100", Currency.RSD), l.balance("cash"))
+    }
+
+    @Test
+    fun `family review exposes root transactions before waiting account updates and choosing unblocks expense saves`() = runTest {
+        val l = Ledger().apply { start() }
+        val peerDb = testDb()
+        val peer = EventStore(peerDb, "peer", l.clock, Projector(peerDb))
+        val peerRepo = BudgetRepository(peerDb, peer, l.clock, "peer")
+        val baseline = l.store.snapshot()
+        peer.activate("user", "family", "dataset", l.member, 1, baseline, peer.currentDigest(), false)
+        l.store.activate("user", "family", "dataset", l.member, 1, baseline, l.store.currentDigest(), false)
+        l.inbox.bind("card", BankApp.RAIFFEISEN)
+        val alert = l.capture("bank", "13:00:00", "200,00", "700,00")
+        l.repo.saveBankDraft(alert, l.expense("bank", "200"), "card", BankBalanceAction.VERIFY)
+        peerRepo.add(l.expense("offline", "50"))
+        val appearance = AccountAppearances(accounts = mapOf("card" to AccountAppearance()))
+        l.repo.migrateAccountAppearances(appearance)
+        peerRepo.migrateAccountAppearances(appearance)
+        l.store.receive(peerDb.syncOperationQueries.all().executeAsList().map { it.payload }, "user", "family", "dataset", 1, 0, "")
+
+        assertTrue(runCatching { l.repo.add(l.expense("blocked", "10")) }.exceptionOrNull() is RelatedSyncConflict)
+        val reasons = l.db.syncConflictQueries.all().executeAsList().associate { it.operation_id to it.reason }
+        val operations = l.db.syncOperationQueries.all().executeAsList().map { OperationCodec.decode(it.payload) }
+        val review = familyConflicts(operations, reasons)
+        assertEquals(reasons.keys, review.map { it.operation.id }.toSet())
+        assertEquals(2, review.count { it.keepable })
+        assertTrue(review.take(2).all { it.reason == "CONCURRENT_CHANGE" })
+        assertTrue(review.drop(2).isNotEmpty())
+        assertTrue(review.drop(2).all { it.reason == "WAITING_FOR_DEPENDENCY" && !it.keepable })
+
+        l.store.keepConflictingChange("peer:1")
+        l.repo.add(l.expense("saved", "10"))
+        l.store.rebuild()
+        assertTrue(l.db.syncConflictQueries.all().executeAsList().isEmpty())
+        assertEquals(setOf("opening", "offline", "saved"), l.repo.transactions.first().map { it.id }.toSet())
+        assertEquals(Money.of("1440", Currency.RSD), l.balance())
     }
 }
