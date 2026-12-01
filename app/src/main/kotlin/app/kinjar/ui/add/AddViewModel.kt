@@ -8,6 +8,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
@@ -17,6 +18,7 @@ import app.kinjar.data.Clock
 import app.kinjar.data.DuplicateReceipt
 import app.kinjar.data.InvalidReceiptAccount
 import app.kinjar.data.InvalidReceiptCategory
+import app.kinjar.data.RelatedSyncConflict
 import app.kinjar.data.StaleTransaction
 import app.kinjar.data.DiagnosticOperation
 import app.kinjar.data.Diagnostics
@@ -83,6 +85,7 @@ data class AddState(
     val receivedPair: Pair<Currency, Currency>? = null,
     /** A typed received amount was dropped because the currencies changed. */
     val receivedReset: Boolean = false,
+    val balances: Map<String, Money> = emptyMap(),
 ) {
     val scanned: Boolean get() = receipt != null || paymentSlip != null
     val typeLocked: Boolean get() = bill != null || scanned || (editing != null && editing.source != TransactionSource.MANUAL)
@@ -124,7 +127,7 @@ data class AddState(
 
 enum class ReceivedSource { NBS, OVERRIDE, MANUAL, SAVED, MISSING }
 
-private data class Inputs(val accounts: List<Account>, val categories: List<Category>, val all: List<Category>, val rates: ExchangeRateSnapshot)
+private data class Inputs(val accounts: List<Account>, val categories: List<Category>, val all: List<Category>, val rates: ExchangeRateSnapshot, val balances: Map<String, Money>)
 
 /** [nbsDate] is null when a saved rate override took part in the conversion. */
 data class ReceivedSuggestion(val money: Money, val nbsDate: LocalDate?)
@@ -135,6 +138,10 @@ internal val TransactionType.categoryKind: CategoryKind?
         TransactionType.INCOME -> CategoryKind.INCOME
         TransactionType.TRANSFER, TransactionType.LOAN_RECEIPT -> null
     }
+
+internal fun List<Category>.inTransactionOrder(): List<Category> = sortedBy { category ->
+    StarterCategories.all.indexOfFirst { it.id == category.id }.takeIf { it >= 0 } ?: Int.MAX_VALUE
+}
 
 /** Converts through RSD with the same rates totals use; an override wins over the fetched NBS rate and is never labelled NBS. */
 internal fun suggestReceived(sent: Money, target: Currency, rates: ExchangeRateSnapshot): ReceivedSuggestion? {
@@ -150,6 +157,7 @@ class AddViewModel @Inject constructor(
     private val clock: Clock,
     private val savedState: SavedStateHandle,
     private val transactionAccounts: TransactionAccountStore = TransactionAccountStore({ null }, { _, _ -> }),
+    private val appearances: app.kinjar.data.AccountAppearanceStore = app.kinjar.data.AccountAppearanceStore(),
 ) : ViewModel() {
     private val _state = MutableStateFlow(AddState(date = clock.today(), loading = true))
     val state: StateFlow<AddState> = _state
@@ -157,6 +165,7 @@ class AddViewModel @Inject constructor(
     /** The category last picked per type in this form; a remembered null means uncategorized was chosen. */
     private val categoryChoices = mutableMapOf<TransactionType, String?>()
     private var prefilled = false
+    private var preservedScanAccount: String? = null
 
     init {
         viewModelScope.launch { _state.collect { if (prefilled) persist(it) } }
@@ -176,15 +185,19 @@ class AddViewModel @Inject constructor(
                 _state.update { restoreDraft(it) }
                 prefilled = true
             }
-            combine(repo.accounts, repo.categories, repo.allCategories, repo.exchangeRates.snapshots, ::Inputs).collect { (accounts, categories, all, rates) ->
+            val selectableAccounts = combine(repo.accounts, appearances.state) { accounts, preferences ->
+                if (_state.value.editing != null || _state.value.bill != null) accounts else preferences.visibleInAdd(accounts)
+            }
+            combine(selectableAccounts, repo.categories, repo.allCategories, repo.exchangeRates.snapshots,
+                repo.financial.map { it.home.balances }, ::Inputs).collect { (accounts, categories, all, rates, balances) ->
                 val memberName = repo.currentMember()?.displayName.orEmpty()
-                val sortedCategories = categories.sortedBy { c -> StarterCategories.all.indexOfFirst { it.id == c.id }.let { if (it < 0) Int.MAX_VALUE else it } }
+                val sortedCategories = categories.inTransactionOrder()
                 _state.update { s ->
                     val pickable = s.type.categoryKind?.let { kind -> sortedCategories.filter { it.kind == kind } }.orEmpty()
                     val keepCategory = s.scanned || s.bill != null || s.editing != null || s.categoryId == null || pickable.any { it.id == s.categoryId }
                     val replacement = if (s.type == TransactionType.EXPENSE) pickable.firstOrNull()?.id else null
                     selectAccount(s.copy(categoryId = if (keepCategory) s.categoryId else replacement,
-                        paidByName = memberName, accounts = accounts, categories = sortedCategories, allCategories = all, rates = rates, loading = false))
+                        paidByName = memberName, accounts = accounts, categories = sortedCategories, allCategories = all, rates = rates, balances = balances, loading = false))
                 }
             }
         } catch (e: CancellationException) {
@@ -390,9 +403,16 @@ class AddViewModel @Inject constructor(
         }
     }
 
+    fun applyScan(receipt: Receipt?, slip: PaymentSlip?, categoryId: String?) {
+        preservedScanAccount = _state.value.accountId
+        if (receipt != null) prefillReceipt(receipt, categoryId)
+        else if (slip != null) prefillPaymentSlip(slip)
+    }
+
     fun resetReceipt() {
         if (_state.value.saving) return
         accountChoices.clear()
+        preservedScanAccount = null
         categoryChoices.clear()
         _state.update { s ->
             selectAccount(AddState(date = clock.today(), accounts = s.accounts, categories = s.categories, allCategories = s.allCategories,
@@ -422,6 +442,7 @@ class AddViewModel @Inject constructor(
     fun setMerchant(text: String) = _state.update { it.copy(merchant = text) }
 
     fun setAccount(id: String) {
+        preservedScanAccount = null
         accountChoices[_state.value.type] = id
         _state.update { s ->
             validate(s.copy(accountId = id, currency = s.accounts.firstOrNull { it.id == id }?.currency ?: s.currency))
@@ -483,6 +504,7 @@ class AddViewModel @Inject constructor(
                     is DuplicateReceipt -> R.string.scan_duplicate
                     is InvalidReceiptAccount -> R.string.scan_rsd_account
                     is InvalidReceiptCategory -> R.string.scan_category_changed
+                    is RelatedSyncConflict -> R.string.write_sync_conflict
                     else -> R.string.add_save_failed
                 }
                 _state.update { it.copy(saving = false, saveError = message) }
@@ -523,6 +545,9 @@ class AddViewModel @Inject constructor(
     }
 
     private fun selectAccount(s: AddState, preferredId: String? = s.accountId): AddState {
+        if (s.scanned && preservedScanAccount != null && s.accounts.any { it.id == preservedScanAccount && !it.archived }) {
+            return validate(s.copy(accountId = preservedScanAccount, currency = Currency.RSD))
+        }
         val eligible = s.accounts.filter { !it.archived && (!s.rsdOnly || it.currency == Currency.RSD) }
         val account = eligible.firstOrNull { it.id == preferredId }
             // Bills and corrections name their account; silently moving them to another one would misstate a balance.

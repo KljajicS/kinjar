@@ -30,6 +30,9 @@ import app.kinjar.R
 import app.kinjar.data.sync.SyncPhase
 import app.kinjar.domain.*
 import app.kinjar.ui.WriteFeedback
+import app.kinjar.data.AccountSymbol
+import app.kinjar.data.AccountTint
+import app.kinjar.ui.label
 import app.kinjar.ui.settings.ScreenHeader
 import app.kinjar.ui.theme.*
 import java.time.ZoneId
@@ -59,10 +62,6 @@ fun FamilyScreen(
     var confirmation by remember { mutableStateOf<Confirmation?>(null) }
     var confirmed by remember { mutableStateOf(false) }
     val idle = !writes.busy
-    val otherConflicts = state.conflicts.filter { conflict ->
-        conflict.operation.events.isEmpty() || conflict.operation.events.any { it.event is BillSkipped } ||
-            conflict.operation.resources.none { (key, access) -> key.startsWith("transaction:") && access == ResourceAccess.WRITE }
-    }
     fun ask(title: Int, body: Int, execute: () -> Unit) { confirmation = Confirmation(title, body, execute); confirmed = false }
     fun createFamily() { if (state.journalPhase != "CREATE" && (!state.hasLocalMember || state.freshFamilyRequired) && onCreate != null) onCreate() else vm.create() }
     LaunchedEffect(writes.busy, writes.failed) { if (confirmed && !writes.busy && !writes.failed) confirmation = null }
@@ -91,13 +90,14 @@ fun FamilyScreen(
             OutlinedBox(Modifier.fillMaxWidth()) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Box(Modifier.size(10.dp).background(sync.phase.tone(), CircleShape))
+                        Box(Modifier.size(10.dp).background(if (state.conflicts.isNotEmpty()) c.orange else sync.phase.tone(), CircleShape))
                         Column(Modifier.weight(1f)) {
                             Text(state.account?.email ?: stringResource(R.string.fbs_optional), style = SectionStyle, color = c.text)
                             Text(stringResource(when {
                                 state.account == null -> R.string.fbs_signed_out
                                 state.family?.status == "ACTIVE" && !state.sessionMatchesCloud -> R.string.fbs_replacement_needed
                                 state.family == null && !state.enrolled && sync.phase == SyncPhase.REPLACEMENT_REQUIRED -> R.string.fbs_local
+                                state.conflicts.isNotEmpty() && sync.phase == SyncPhase.READY -> R.string.fbs_conflicts
                                 else -> sync.phase.label()
                             }),
                                 style = LabelStyle, color = c.muted)
@@ -278,13 +278,24 @@ fun FamilyScreen(
                 }
             }
         }
-        if (otherConflicts.isNotEmpty()) item { Text(stringResource(R.string.fbs_conflicts), style = SectionStyle, color = c.text) }
-        items(otherConflicts, key = { it.operation.id }) { conflict ->
+        if (state.conflicts.isNotEmpty()) item {
+            Text(stringResource(R.string.fbs_conflicts), style = SectionStyle, color = c.text)
+            Text(stringResource(R.string.fbs_conflicts_explanation), style = CaptionStyle, color = c.muted)
+        }
+        items(state.conflicts, key = { it.operation.id }) { conflict ->
             OutlinedBox(Modifier.fillMaxWidth()) {
                 val member = state.family?.members?.get(conflict.operation.authorUid)?.let(state.names::get)
                 Text(member ?: stringResource(R.string.fbs_other_phone), style = SectionStyle, color = c.text)
-                conflict.operation.events.forEach { Text(eventDescription(it.event), style = BodyStyle, color = c.text) }
+                conflict.operation.events.firstOrNull()?.let {
+                    Text(displayTime(java.time.Instant.ofEpochMilli(it.occurredAt)), style = CaptionStyle, color = c.muted)
+                }
+                conflict.operation.events.forEach { Text(eventDescription(it.event, state.accountNames), style = BodyStyle, color = c.text) }
                 Text(stringResource(if (conflict.reason == "WAITING_FOR_DEPENDENCY") R.string.fbs_waiting_change else R.string.fbs_conflict_hint), style = CaptionStyle, color = c.muted)
+                if (conflict.keepable) TextButton(onClick = {
+                    ask(R.string.conflict_keep_title, R.string.conflict_keep_body) { vm.keep(conflict.operation.id) }
+                }, enabled = idle && state.sessionMatchesAccount && state.journalPhase == null) {
+                    Text(stringResource(R.string.conflict_keep))
+                }
                 TextButton(onClick = { ask(R.string.fbs_discard, R.string.fbs_discard_warning) { vm.discard(conflict.operation.id) } }, enabled = idle && state.account != null) {
                     Text(stringResource(R.string.fbs_discard))
                 }
@@ -343,12 +354,13 @@ private fun MenuAction(text: String, enabled: Boolean, close: () -> Unit, danger
 internal fun displayTime(instant: java.time.Instant): String = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT).format(instant.atZone(ZoneId.systemDefault()))
 
 @Composable
-private fun eventDescription(event: Event): String = when (event) {
-    is TransactionAdded -> "${stringResource(R.string.fbs_transaction)}: ${event.transaction.money.amount.toPlainString()} ${event.transaction.money.currency} · ${event.transaction.date}"
-    is TransactionEdited -> "${stringResource(R.string.fbs_transaction)}: ${event.transaction.money.amount.toPlainString()} ${event.transaction.money.currency} · ${event.transaction.date}"
+private fun eventDescription(event: Event, accountNames: Map<String, String>): String = when (event) {
+    is app.kinjar.domain.BankBalanceCheckpointSet, is app.kinjar.domain.BankMovementVerified -> stringResource(R.string.bank_review)
+    is TransactionAdded -> transactionDescription(event.transaction, accountNames)
+    is TransactionEdited -> transactionDescription(event.transaction, accountNames)
     is TransactionDeleted -> stringResource(R.string.fbs_transaction_deleted)
-    is AccountCreated -> event.account.name
-    is AccountUpdated -> event.account.name
+    is AccountCreated -> accountDescription(event.account)
+    is AccountUpdated -> accountDescription(event.account)
     is LoanCreated -> event.loan.name
     is LoanUpdated -> event.loan.name
     is GoalSet -> event.goal.name
@@ -357,6 +369,32 @@ private fun eventDescription(event: Event): String = when (event) {
     is LoanPaymentAdded -> "${stringResource(R.string.fbs_payment)}: ${event.payment.total.amount.toPlainString()} ${event.payment.total.currency}"
     else -> stringResource(R.string.fbs_financial_change)
 }
+
+@Composable
+private fun transactionDescription(transaction: Transaction, accountNames: Map<String, String>): String = listOfNotNull(
+    stringResource(when (transaction.type) {
+        TransactionType.EXPENSE -> R.string.add_expense
+        TransactionType.INCOME -> R.string.add_income
+        TransactionType.TRANSFER -> R.string.add_transfer
+        TransactionType.LOAN_RECEIPT -> R.string.loan_received
+    }),
+    "${transaction.money.amount.toPlainString()} ${transaction.money.currency}",
+    transaction.received?.let { "→ ${it.amount.toPlainString()} ${it.currency}" },
+    listOfNotNull(accountNames[transaction.accountId], transaction.toAccountId?.let(accountNames::get)).joinToString(" → "),
+    transaction.merchant,
+    transaction.date.toString(),
+).filter { it.isNotBlank() }.joinToString(" · ")
+
+@Composable
+private fun accountDescription(account: Account): String = listOfNotNull(
+    account.name,
+    account.currency.name,
+    stringResource(if (account.kind == AccountKind.SAVINGS) R.string.audit_ui_account_savings else R.string.fbs_account_spending),
+    stringResource(if (account.archived) R.string.fbs_account_archived else R.string.fbs_account_active),
+    stringResource(if (account.excludedFromGoals) R.string.fbs_goals_excluded else R.string.fbs_goals_included),
+    account.icon?.let { value -> AccountSymbol.entries.find { it.name == value } }?.let { stringResource(it.label()) },
+    account.color?.let { value -> AccountTint.entries.find { it.name == value } }?.let { stringResource(it.label()) },
+).joinToString(" · ")
 
 @Composable
 private fun SyncPhase.tone() = LocalColors.current.let { c ->

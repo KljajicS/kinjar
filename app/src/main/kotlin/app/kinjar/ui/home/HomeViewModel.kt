@@ -24,7 +24,6 @@ import app.kinjar.data.RecentTx
 import app.kinjar.domain.Account
 import app.kinjar.domain.HomeSummary
 import app.kinjar.domain.Money
-import app.kinjar.domain.GoalProgress
 import app.kinjar.ui.RateStatus
 import java.time.LocalDate
 import javax.inject.Inject
@@ -41,7 +40,6 @@ data class HomeState(
     val memberName: String = "",
     val rateStatus: RateStatus = RateStatus(),
     val hasOlder: Boolean = false,
-    val topGoal: GoalProgress? = null,
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -73,7 +71,6 @@ class HomeViewModel @Inject constructor(repo: BudgetRepository, clock: Clock, pr
                 memberName = members.firstOrNull { it.id == member }?.displayName ?: "",
                 rateStatus = RateStatus.from(financial),
                 hasOlder = hasOlder,
-                topGoal = financial.goals.firstOrNull(),
             )
         }
             .onEach { failure.value = false }

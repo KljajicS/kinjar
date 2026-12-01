@@ -1,5 +1,8 @@
 package app.kinjar.data
 
+import app.kinjar.domain.BankBalanceCheckpointSet
+import app.kinjar.domain.BankMovementVerified
+
 import app.kinjar.data.db.KinjarDb
 import kotlinx.serialization.encodeToString
 import app.kinjar.domain.EventJson
@@ -11,6 +14,7 @@ import app.kinjar.domain.BillSkipped
 import app.kinjar.domain.GoalsReordered
 import app.kinjar.domain.BudgetRemoved
 import app.kinjar.domain.BudgetSet
+import app.kinjar.domain.WeeklyBudgetSet
 import app.kinjar.domain.CategoryArchived
 import app.kinjar.domain.CategoryCreated
 import app.kinjar.domain.CategoryUpdated
@@ -48,6 +52,15 @@ class Projector(private val db: KinjarDb) {
     fun apply(record: EventRecord) {
         val at = record.occurredAt.toEpochMilli()
         when (val e = record.event) {
+            is BankBalanceCheckpointSet -> {
+                if (e.checkpoint == null) db.bankReconciliationQueries.clearCheckpoint(e.accountId)
+                else if (e.checkpoint.canReplace(db.bankCheckpoint(e.accountId))) {
+                    db.bankReconciliationQueries.saveCheckpoint(e.accountId, EventJson.encodeToString(e.checkpoint))
+                }
+            }
+            is BankMovementVerified -> with(e.evidence) {
+                db.bankReconciliationQueries.saveEvidence(accountId, covered.transactionId, EventJson.encodeToString(this))
+            }
             is ProjectFinanceSaved -> db.projectFinanceQueries.save(e.finance.projectId, EventJson.encodeToString(e.finance))
             is ProjectSaved -> db.projectQueries.save(e.project.id, EventJson.encodeToString(e.project))
             is ProjectCategorySaved -> with(e.category) {
@@ -91,10 +104,11 @@ class Projector(private val db: KinjarDb) {
             is AccountCreated -> db.accountQueries.insertIgnore(
                 e.account.id, e.account.name, e.account.currency.name, e.account.kind.name, if (e.account.archived) 1 else 0,
                 if (e.account.excludedFromGoals) 1 else 0,
+                e.account.icon, e.account.color,
             )
             // Edits never change archived: a stale edit from the other phone must not bring a deleted row back (ADR 8).
             is AccountUpdated -> db.accountQueries.update(e.account.name, e.account.currency.name, e.account.kind.name,
-                if (e.account.excludedFromGoals) 1 else 0, e.account.id)
+                if (e.account.excludedFromGoals) 1 else 0, e.account.icon, e.account.color, e.account.id)
             is AccountArchived -> db.accountQueries.archive(e.accountId)
             is AccountsReordered -> {
                 val existing = db.accountQueries.all().executeAsList().map { it.id }
@@ -133,6 +147,10 @@ class Projector(private val db: KinjarDb) {
                 db.receiptDeletionQueries.save(e.transactionId, record.id)
                 db.txQueries.delete(e.transactionId)
             }
+            is WeeklyBudgetSet -> with(e.budget) {
+                db.weeklyBudgetQueries.fromWeek(categoryId, effectiveFrom.toString())
+                db.weeklyBudgetQueries.upsert(categoryId, effectiveFrom.toString(), limit?.amount?.toPlainString())
+            }
             is BudgetSet -> db.budgetQueries.upsert(
                 e.budget.categoryId, e.budget.month.toString(), e.budget.money.amount.toPlainString(), e.budget.money.currency.name,
             )
@@ -162,6 +180,8 @@ class Projector(private val db: KinjarDb) {
     }
 
     fun clear() {
+        db.bankReconciliationQueries.clearEvidence()
+        db.bankReconciliationQueries.clearCheckpoints()
         db.projectFinanceQueries.deleteAll()
         db.projectCostQueries.deleteAll()
         db.projectCategoryQueries.deleteAll()
@@ -178,6 +198,7 @@ class Projector(private val db: KinjarDb) {
         db.billSkipQueries.deleteAll()
         db.recurringRuleQueries.deleteAll()
         db.budgetQueries.deleteAll()
+        db.weeklyBudgetQueries.deleteAll()
         db.txQueries.deleteAll()
         db.accountQueries.deleteAll()
         db.categoryQueries.deleteAll()
@@ -186,7 +207,7 @@ class Projector(private val db: KinjarDb) {
 
     companion object {
         /** Bump when a projector change must reach existing installs; the app rebuilds once on mismatch. */
-        const val VERSION = 10
+        const val VERSION = 11
     }
 }
 

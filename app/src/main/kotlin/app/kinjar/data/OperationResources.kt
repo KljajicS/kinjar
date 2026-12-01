@@ -23,6 +23,11 @@ internal fun operationResources(events: List<Event>, db: KinjarDb): Map<String, 
     }
     events.forEach { event ->
         when (event) {
+            is BankBalanceCheckpointSet -> write("account:${event.accountId}")
+            is BankMovementVerified -> {
+                read("account:${event.evidence.accountId}")
+                read("transaction:${event.evidence.covered.transactionId}")
+            }
             is ProjectFinanceSaved -> {
                 write("project:${event.finance.projectId}")
                 val previous = db.projectFinanceQueries.byId(event.finance.projectId).executeAsOneOrNull()
@@ -76,6 +81,10 @@ internal fun operationResources(events: List<Event>, db: KinjarDb): Map<String, 
             is GoalAllocated -> { read("goal:${event.allocation.goalId}"); write("allocation:${event.allocation.id}") }
             is GoalAllocationDeleted -> write("allocation:${event.allocationId}")
             is BudgetSet -> write("budget:${event.budget.categoryId}:${event.budget.month}")
+            is WeeklyBudgetSet -> {
+                write("weekly-budget:${event.budget.categoryId}")
+                read("category:${event.budget.categoryId}")
+            }
             is BudgetRemoved -> write("budget:${event.categoryId}:${event.month}")
             is ExchangeRateOverrideSet -> write("rate:${event.currency}")
             is LoanCreated -> write("loan:${event.loan.id}")

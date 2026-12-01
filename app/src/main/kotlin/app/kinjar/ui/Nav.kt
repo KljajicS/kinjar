@@ -14,9 +14,9 @@ enum class Tab(val route: String, @StringRes val label: Int, val icon: ImageVect
     HOME("home", R.string.tab_home, Icons.Outlined.Home),
     INSIGHTS("insights", R.string.tab_insights, Icons.Outlined.BarChart),
     SCAN("scan", R.string.tab_scan, Icons.Outlined.QrCodeScanner),
-    ACCOUNTS("accounts", R.string.tab_accounts, Icons.Outlined.AccountBalanceWallet),
     /** Projects and savings goals share this tab; the route keeps its old name so saved back stacks still restore. */
     GOALS("goals", R.string.tab_projects, Icons.Outlined.Handyman),
+    ACCOUNTS("accounts", R.string.tab_accounts, Icons.Outlined.AccountBalanceWallet),
 }
 
 object Routes {
@@ -47,6 +47,10 @@ object Routes {
     const val NEW_ACCOUNT = "accounts/new"
     const val EDIT_ACCOUNT = "accounts/edit/{id}"
     fun editAccount(id: String) = "accounts/edit/$id"
+    const val BANK_INBOX = "bank-inbox?accountId={accountId}"
+    fun bankInbox(accountId: String? = null) = if (accountId == null) "bank-inbox" else "bank-inbox?accountId=$accountId"
+    const val BANK_REVIEW = "bank-inbox/review/{alertId}"
+    fun bankReview(alertId: String) = "bank-inbox/review/$alertId"
     const val RECURRING = "settings/recurring"
     const val NEW_RECURRING = "settings/recurring/new"
     const val EDIT_RECURRING = "settings/recurring/edit/{id}"
