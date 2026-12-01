@@ -33,7 +33,14 @@ import java.time.Instant
 import javax.inject.Inject
 import kotlin.concurrent.thread
 
-data class ConflictItem(val operation: SyncOperation, val reason: String)
+data class ConflictItem(val operation: SyncOperation, val reason: String, val keepable: Boolean = false)
+
+internal fun familyConflicts(operations: List<SyncOperation>, reasons: Map<String, String>): List<ConflictItem> {
+    val held = HeldChanges(operations, reasons)
+    return operations.filter { it.id in reasons }.map {
+        ConflictItem(it, reasons.getValue(it.id), held.keepable(it.id))
+    }.sortedBy { it.reason == "WAITING_FOR_DEPENDENCY" }
+}
 data class RetainedCopy(val id: String, val createdAt: Instant)
 data class FamilyScreenState(
     val account: GoogleAccount? = null,
@@ -41,6 +48,7 @@ data class FamilyScreenState(
     val invitations: List<FamilyInvitation> = emptyList(),
     val devices: List<FamilyDevice> = emptyList(),
     val names: Map<String, String> = emptyMap(),
+    val accountNames: Map<String, String> = emptyMap(),
     val conflicts: List<ConflictItem> = emptyList(),
     val copies: List<RetainedCopy> = emptyList(),
     val journalPhase: String? = null,
@@ -203,6 +211,7 @@ class FamilyViewModel @Inject constructor(
     fun cancelRestore() = run { sync.cancelRestore(requireFamily()); cancelBackupRestore(); load(); mutableState.update { it.copy(notice = R.string.fbs_restore_cancelled) } }
     fun cleanup() = run { sync.cleanupFamily(requireFamily()); load() }
     fun discard(id: String) = run { withContext(Dispatchers.IO) { store.discardConflictingChange(id) }; loadLocal(); sync.synchronize(); load() }
+    fun keep(id: String) = run { withContext(Dispatchers.IO) { store.keepConflictingChange(id) }; loadLocal(); sync.synchronize(); load() }
 
     /** Deletes retained copy [id] if it belongs to the signed-in account or to this device without a session. */
     fun deleteCopy(id: String) = run {
@@ -363,9 +372,10 @@ class FamilyViewModel @Inject constructor(
     }
 
     private suspend fun loadLocal() = withContext(Dispatchers.IO) { store.read {
-        val conflicts = db.syncConflictQueries.all().executeAsList().mapNotNull { row ->
-            db.syncOperationQueries.byId(row.operation_id).executeAsOneOrNull()?.let { ConflictItem(OperationCodec.decode(it.payload), row.reason) }
-        }
+        val reasons = db.syncConflictQueries.all().executeAsList().associate { it.operation_id to it.reason }
+        val conflicts = familyConflicts(reasons.keys.mapNotNull { id ->
+            db.syncOperationQueries.byId(id).executeAsOneOrNull()?.let { OperationCodec.decode(it.payload) }
+        }, reasons)
         val session = db.syncSessionQueries.current().executeAsOneOrNull()
         val members = db.memberQueries.all().executeAsList()
         val uid = auth.current()?.uid ?: "local"
@@ -373,7 +383,8 @@ class FamilyViewModel @Inject constructor(
         val copies = setOf(uid, "local").flatMap { db.syncDraftQueries.draftInfo(it).executeAsList() }
             .sortedByDescending { it.created_at }.map { RetainedCopy(it.id, Instant.ofEpochMilli(it.created_at)) }
         val journal = db.restoreJournalQueries.journalInfo().executeAsOneOrNull()
-        mutableState.update { it.copy(names = members.associate { m -> m.id to m.display_name }, conflicts = conflicts, copies = copies,
+        val accountNames = db.accountQueries.all().executeAsList().associate { it.id to it.name }
+        mutableState.update { it.copy(names = members.associate { m -> m.id to m.display_name }, accountNames = accountNames, conflicts = conflicts, copies = copies,
             quarantined = db.syncQuarantineQueries.all().executeAsList().size,
             journalPhase = journal?.phase,
             recoveryOtherAccount = journal != null && journal.uid != uid,

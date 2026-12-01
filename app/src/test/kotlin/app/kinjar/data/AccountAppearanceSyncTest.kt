@@ -14,6 +14,34 @@ class AccountAppearanceSyncTest {
     private val store = EventStore(db, "phone", clock, Projector(db))
     private val repo = BudgetRepository(db, store, clock, "phone")
 
+    @Test fun `different account appearances can be reviewed and chosen before retrying an expense`() = runTest {
+        repo.setUp("Tester", listOf(Account("cash", "Wallet", Currency.RSD)))
+        val member = requireNotNull(repo.currentMember()).id
+        val peerDb = testDb()
+        val peer = EventStore(peerDb, "peer", clock, Projector(peerDb))
+        val baseline = store.snapshot()
+        peer.activate("user", "family", "dataset", member, 1, baseline, peer.currentDigest(), false)
+        store.activate("user", "family", "dataset", member, 1, baseline, store.currentDigest(), false)
+        repo.migrateAccountAppearances(AccountAppearances(accounts = mapOf("cash" to AccountAppearance(AccountSymbol.WALLET, AccountTint.GREEN))))
+        BudgetRepository(peerDb, peer, clock, "peer").migrateAccountAppearances(
+            AccountAppearances(accounts = mapOf("cash" to AccountAppearance(AccountSymbol.BANK, AccountTint.PURPLE))))
+        store.receive(peerDb.syncOperationQueries.all().executeAsList().map { it.payload }, "user", "family", "dataset", 0, 0, "")
+        val expense = Transaction("expense", TransactionType.EXPENSE, Money.of("12", Currency.RSD), "cash",
+            null, "cat-groceries", clock.today(), "", "", member, TransactionSource.MANUAL)
+        assertTrue(runCatching { repo.add(expense) }.exceptionOrNull() is RelatedSyncConflict)
+        val reasons = db.syncConflictQueries.all().executeAsList().associate { it.operation_id to it.reason }
+        val review = app.kinjar.ui.sync.familyConflicts(db.syncOperationQueries.all().executeAsList().map { OperationCodec.decode(it.payload) }, reasons)
+        assertEquals(2, review.size)
+        assertTrue(review.all { it.keepable })
+        assertEquals(setOf("GREEN", "PURPLE"), review.map { (it.operation.events.single().event as AccountUpdated).account.color }.toSet())
+        store.keepConflictingChange("phone:1")
+        repo.add(expense)
+        store.rebuild()
+        assertTrue(db.syncConflictQueries.all().executeAsList().isEmpty())
+        assertEquals("GREEN", repo.accounts.first().single().color)
+        assertEquals(listOf("expense"), repo.transactions.first().map { it.id })
+    }
+
     @Test fun `matching offline appearance migrations allow expenses transfers and bank reviews after sync`() = runTest {
         repo.setUp("Tester", listOf(Account("kdev", "Kdev RSD", Currency.RSD), Account("stek", "Stek", Currency.RSD)))
         val member = requireNotNull(repo.currentMember()).id

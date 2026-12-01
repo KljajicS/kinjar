@@ -54,6 +54,12 @@
     <string name="fbs_delete_warning">Trajno obriši ovu porodicu iz Firebase-a i ukloni sve članove. Nakon potvrde uklanjanja, ažurirane aplikacije čuvaju lokalnu istoriju i nesinhronizovane izmene sa svakog telefona odvojeno za izvoz. Podaci u oblaku biće obrisani.</string>
     <string name="fbs_sign_out">Odjavi se</string>
     <string name="fbs_conflicts">Promene koje traže odluku</string>
+    <string name="fbs_conflicts_explanation">Promene sa različitih telefona se preklapaju. Uporedi verzije ispod i zadrži željenu ili odbaci neželjenu promenu. Prvo razreši ove odluke, pa promene koje čekaju. Do tada nije moguće sačuvati povezane unose.</string>
+    <string name="fbs_account_spending">Račun za trošenje</string>
+    <string name="fbs_account_archived">Uklonjen račun</string>
+    <string name="fbs_account_active">Aktivan račun</string>
+    <string name="fbs_goals_excluded">Isključen iz ciljeva</string>
+    <string name="fbs_goals_included">Uključen u ciljeve</string>
     <string name="fbs_other_phone">Drugi telefon</string>
     <string name="fbs_waiting_change">Čeka se rešavanje prethodne promene.</string>
     <string name="fbs_conflict_hint">Ova promena čeka rešavanje sukoba.</string>
