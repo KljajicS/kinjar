@@ -1,4 +1,7 @@
 <resources>
+    <string name="weekly_previous">Prethodna nedelja</string>
+    <string name="weekly_next">Sledeća nedelja</string>
+    <string name="weekly_empty">Nema postavljenih limita za ovu nedelju.</string>
     <string name="weekly_title">Nedeljni budžeti</string>
     <string name="weekly_show_expenses">Prikaži troškove</string>
     <string name="weekly_hide_expenses">Sakrij troškove</string>

@@ -50,21 +50,35 @@ class InsightsViewModelTest {
     }
 
     @Test
-    fun `weekly budgets remain current when viewing a previous month`() = runTest(dispatcher) {
+    fun `week spanning November and December has the same expenses under both months`() = runTest(dispatcher) {
+        clock.instant = Instant.parse("2026-12-01T10:00:00Z")
+        val monday = LocalDate.of(2026, 11, 30)
         repo.setUp("S", listOf(Account("cash", "Cash", Currency.RSD, AccountKind.SPENDING)))
         val member = repo.currentMember()!!.id
-        repo.add(Transaction("old", TransactionType.EXPENSE, Money.of("100", Currency.RSD), "cash", null, "cat-fun", LocalDate.of(2026, 9, 1), "", "", member, TransactionSource.MANUAL))
+        repo.add(Transaction("old", TransactionType.EXPENSE, Money.of("100", Currency.RSD), "cash", null, "cat-fun", monday, "", "", member, TransactionSource.MANUAL))
         repo.add(Transaction("current", TransactionType.EXPENSE, Money.of("250", Currency.RSD), "cash", null, "cat-fun", clock.today(), "", "", member, TransactionSource.MANUAL))
         repo.setWeeklyBudget(app.kinjar.domain.WeeklyBudget("cat-fun", app.kinjar.domain.weekStart(clock.today()), Money.of("500", Currency.RSD)), emptyList())
         val vm = InsightsViewModel(repo, clock).also { models += it }
         val current = vm.state.filterNotNull().first()
         assertEquals("cat-fun", current.budgets.single().budget.categoryId)
-        assertEquals(Money.of("250", Currency.RSD), current.budgets.single().spent)
-        assertEquals(Money.of("250", Currency.RSD), current.budgets.single().remaining)
+        assertEquals(monday, current.week)
+        assertFalse(current.canGoBackWeek)
+        assertEquals(Money.of("350", Currency.RSD), current.budgets.single().spent)
+        assertEquals(Money.of("250", Currency.RSD), current.summary.spent)
+        vm.nextWeek()
+        val next = vm.state.filterNotNull().first { it.week == monday.plusWeeks(1) }
+        assertEquals(Money.zero(Currency.RSD), next.budgets.single().spent)
         vm.previousMonth()
-        val previous = vm.state.filterNotNull().first { it.summary.month == YearMonth.of(2026, 9) }
-        assertEquals(current.budgets, previous.budgets)
-        assertEquals(clock.today(), previous.today)
+        val first = vm.state.filterNotNull().first { it.summary.month == YearMonth.of(2026, 11) }
+        assertEquals(LocalDate.of(2026, 10, 26), first.week)
+        assertFalse(first.canGoBackWeek)
+        assertTrue(first.budgets.isEmpty())
+        assertTrue(first.hasBudgetSchedule)
+        repeat(6) { vm.nextWeek() }
+        val last = vm.state.filterNotNull().first { it.week == monday }
+        assertFalse(last.canGoForwardWeek)
+        assertEquals(current.budgets, last.budgets)
+        assertEquals(Money.of("100", Currency.RSD), last.summary.spent)
     }
 
     @Test
