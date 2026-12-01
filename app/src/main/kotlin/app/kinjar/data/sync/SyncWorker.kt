@@ -20,13 +20,19 @@ import java.util.concurrent.TimeUnit
 
 @EntryPoint
 @InstallIn(SingletonComponent::class)
-interface SyncWorkerDependencies { fun syncCoordinator(): SyncCoordinator }
+interface SyncWorkerDependencies {
+    fun syncCoordinator(): SyncCoordinator
+    fun syncVersionGate(): app.kinjar.data.update.SyncVersionGate
+}
 
 class SyncWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
     override suspend fun doWork(): Result {
-        val sync = EntryPoints.get(applicationContext, SyncWorkerDependencies::class.java).syncCoordinator()
+        val dependencies = EntryPoints.get(applicationContext, SyncWorkerDependencies::class.java)
+        val sync = dependencies.syncCoordinator()
+        if (!sync.configured) return Result.success()
         return try {
             if (inputData.getBoolean(CLEANUP, false)) {
+                dependencies.syncVersionGate().checkBeforeSync()
                 // Each batch takes the coordinator lock separately, so sync and family actions interleave with cleanup.
                 while (sync.continueCleanup()) Unit
             } else sync.synchronize()

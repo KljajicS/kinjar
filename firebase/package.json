@@ -12,6 +12,7 @@
     "firebase-tools": "15.37.0"
   },
   "overrides": {
+    "tar@^7": "8.0.0",
     "@firebase/firestore": {
       "@grpc/grpc-js": "1.14.7"
     },

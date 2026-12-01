@@ -28,7 +28,7 @@ Screenshots use demo data.
 - English and Serbian Latin, selectable in Settings, with light, dark and AMOLED themes.
 - Password-protected backup files, with preview and confirmation before restoring.
 - Optional Google sign-in, family invitations and recovery on a new phone in configured builds.
-- Signed release update checks and installation from Settings, without Play Store. See [updates](docs/updates.md).
+- Signed release update prompts on app opening, plus checks and installation from Settings, without Play Store. See [updates](docs/updates.md).
 
 ## Privacy and status
 

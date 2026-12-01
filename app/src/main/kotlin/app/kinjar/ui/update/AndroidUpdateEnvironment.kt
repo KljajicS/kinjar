@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import app.kinjar.BuildConfig
 import app.kinjar.data.update.UpdateManifest
+import app.kinjar.data.update.UpdateEnvironment
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.security.MessageDigest
@@ -14,8 +15,22 @@ import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
 
 class AndroidUpdateEnvironment @Inject constructor(@ApplicationContext private val context: Context) : UpdateEnvironment {
+    private val preferences by lazy { context.getSharedPreferences("updates", Context.MODE_PRIVATE) }
+    override var requiredRelease: UpdateManifest?
+        get() = preferences.getString("requiredRelease", null)?.let {
+            try {
+                Json.decodeFromString<UpdateManifest>(it)
+            } catch (_: SerializationException) {
+                null
+            }
+        }
+        set(value) {
+            preferences.edit().putString("requiredRelease", value?.let { Json.encodeToString(it) }).apply()
+        }
     override val enabled: Boolean get() = !BuildConfig.DEBUG
     override val versionCode: Long get() = BuildConfig.VERSION_CODE.toLong()
     override val versionName: String get() = BuildConfig.VERSION_NAME

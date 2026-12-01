@@ -14,6 +14,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.map
 import app.kinjar.data.security.AppLock
 import app.kinjar.data.security.LockPurpose
@@ -149,7 +150,17 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (BuildConfig.FIREBASE_SYNC_ENABLED) lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.STARTED) { sync.get().foreground() }
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                updates.syncAllowed.collectLatest { allowed ->
+                    if (allowed) {
+                        try {
+                            sync.get().foreground()
+                        } catch (_: app.kinjar.data.update.SyncVersionUnconfirmed) {
+                            // A concurrent worker started a new check while listeners were attaching.
+                        }
+                    }
+                }
+            }
         }
         // Main.immediate collects synchronously, so FLAG_SECURE is set before the first frame.
         lifecycleScope.launch {
@@ -186,6 +197,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStart() {
         appLock.onForeground()
+        updates.onForeground()
         super.onStart()
     }
 

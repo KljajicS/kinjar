@@ -1,12 +1,25 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const require = createRequire(import.meta.url);
 const cli = createRequire(require.resolve('firebase-tools'));
+
+test('Firebase tooling can create and extract a portable gzip archive', async t => {
+  const tar = cli('tar');
+  const root = await mkdtemp(join(tmpdir(), 'kinjar-archive-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const file = join(root, 'bundle.tar.gz');
+  const destination = join(root, 'out');
+  await mkdir(destination);
+  await writeFile(join(root, 'fixture'), 'archive contents');
+  await tar.create({ gzip: true, portable: true, file, cwd: root }, ['fixture']);
+  await tar.extract({ file, cwd: destination });
+  assert.equal(await readFile(join(destination, 'fixture'), 'utf8'), 'archive contents');
+});
 
 test('Firebase file discovery preserves ignores and hidden files with patched glob', async t => {
   const root = await mkdtemp(join(tmpdir(), 'kinjar-tooling-'));

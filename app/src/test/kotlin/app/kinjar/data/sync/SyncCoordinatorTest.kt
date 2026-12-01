@@ -75,6 +75,16 @@ class SyncCoordinatorTest {
 
     @After fun close() = driver.close()
 
+    @Test fun `version gate blocks manual sync and cleanup before cloud calls`() = runTest {
+        enroll()
+        val sync = coordinator()
+        doThrow(app.kinjar.data.update.SyncVersionUnconfirmed()).`when`(services).requireSyncVersion()
+        assertTrue(runCatching { sync.synchronize() }.exceptionOrNull() is app.kinjar.data.update.SyncVersionUnconfirmed)
+        verify(services).checkSyncVersion()
+        assertTrue(runCatching { sync.continueCleanup() }.exceptionOrNull() is app.kinjar.data.update.SyncVersionUnconfirmed)
+        verifyNoInteractions(families, transport)
+    }
+
     @Test fun `busy covers downloads and clears after success failure and cancellation`() = runTest {
         enroll()
         val sync = coordinator()
