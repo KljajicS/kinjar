@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -24,6 +25,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -74,9 +76,14 @@ fun InsightsScreen(onCategories: () -> Unit, vm: InsightsViewModel = hiltViewMod
     val c = LocalColors.current
     val locale = LocalLocale.current.platformLocale
     val sum = s.summary
+    val list = rememberLazyListState()
+    LaunchedEffect(s.selected != null, s.selected?.categoryId) {
+        if (s.selected != null) list.animateScrollToItem(3) // Header, rate notice, spending chart precede expenses.
+    }
 
     LazyColumn(
         Modifier.fillMaxSize().background(c.bg),
+        state = list,
         contentPadding = PaddingValues(start = 20.dp, top = 24.dp, end = 20.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
@@ -103,12 +110,13 @@ fun InsightsScreen(onCategories: () -> Unit, vm: InsightsViewModel = hiltViewMod
         if (!s.hasData) {
             item { Text(stringResource(R.string.insights_empty), style = BodyStyle, color = c.muted) }
         }
-        if (s.hasData) item { SpendingCard(sum, s.categories, s.selected, vm::select) }
-        if (s.budgets.isNotEmpty() || s.upcomingBudgets.isNotEmpty()) item { WeeklyBudgetsCard(s, onCategories) }
-        if (!s.hasData) return@LazyColumn
-        s.selected?.let { slice -> item { DrilldownCard(s, slice, vm::closeCategory) } }
-        item { MonthsCard(sum) }
-        item { ChangesCard(sum, s.categories) }
+        if (s.hasData) {
+            item { SpendingCard(sum, s.categories, s.selected, vm::select) }
+            s.selected?.let { slice -> item { DrilldownCard(s, slice, vm::closeCategory) } }
+            item { MonthsCard(sum) }
+            item { ChangesCard(sum, s.categories) }
+        }
+        if (s.hasBudgetSchedule) item { WeeklyBudgetsCard(s, onCategories, vm::previousWeek, vm::nextWeek) }
     }
 }
 
