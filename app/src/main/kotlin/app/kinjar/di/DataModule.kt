@@ -74,6 +74,10 @@ object DataModule {
         GitHubUpdateSource(File(context.cacheDir, "updates"))
 
     @Provides @Singleton
+    fun syncVersionGate(source: UpdateSource, environment: app.kinjar.ui.update.AndroidUpdateEnvironment) =
+        app.kinjar.data.update.SyncVersionGate(source, environment)
+
+    @Provides @Singleton
     fun themeStore(@ApplicationContext context: Context): ThemeStore = ThemeStore.fromPreferences(context)
 
     @Provides @Singleton

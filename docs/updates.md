@@ -1,8 +1,14 @@
 # App updates
 
-Release builds check for updates only when requested from Settings. Opening the app or returning to the foreground does not check for updates, and there are no scheduled checks. Checks do not require Firebase sign-in and do not upload financial data. Debug builds do not offer installation of release updates.
+Required update dialog in [light mode](screenshots/required-update-light.png) and [dark mode](screenshots/required-update-dark.png).
 
-An available update is optional. Download starts only after confirmation. Android may ask the user to allow installations from Kinjar, then asks for installation approval. Denying permission or cancelling keeps the existing app and data. Updates use the same application ID and retained signing key, so they install over Kinjar without uninstalling it.
+Release builds check for updates when opening the app or returning to the foreground, and when requested from Settings. Once Kinjar finds a newer compatible release, it requires installation to continue. The dialog appears after unlocking and stays required across restarts, including offline. Installing the update clears the requirement, as does a successful check that finds no newer compatible release. If Kinjar has never found a required update, an offline check leaves the budget accessible. Debug builds do not offer release updates.
+
+Tap Download update, then Install update. Android may ask for permission to install apps from Kinjar and requires installation approval. Denying permission or cancelling installation returns to the required update dialog so the user can retry. Updates use the same application ID and signing key and preserve local data.
+
+Release builds wait for a successful version check before starting Firestore listeners. Each manual, listener-triggered or background sync checks again before exchanging family data. Background cleanup also checks before its first batch. If release metadata is unavailable or a newer release requires a newer Android version, sync stays paused. Pending local changes remain queued. Reopen the app or check for updates in Settings to retry.
+
+For incompatible Firebase rule changes, roll out this client behavior before switching rules. Older installations without this check and sync operations already in flight still rely on server-side compatibility.
 
 ## Release source
 
@@ -20,7 +26,7 @@ Version 0.4.2 fixes the missing numeric Firebase project number needed by Play I
 
 1. Build a signed release with the retained key and verify its certificate using the existing release verifier.
 2. On a spare installation, install an older signed version containing the updater. Publish or provide the next complete release through the configured public release source.
-3. Verify manual checks, dismissal, download progress, cancellation and retry. Confirm that startup and foreground return do not trigger checks, and that an offline check never blocks local app use.
+3. Verify automatic and manual checks, download progress, cancellation and retry. Confirm Back and tapping outside cannot dismiss a required update. Restart offline and check that the known update still blocks access. With no known update, verify that the budget opens offline.
 4. Deny installation permission, retry, grant it, return through app lock and install explicitly. Cancelling the Android installer must remain retryable. Check rotation and app restart during download and permission handling.
 5. Verify refusal of truncated/corrupted downloads, mismatched package/version and wrong signing certificates. Confirm same/older versions are not offered.
 6. Complete an in-place update and confirm version, settings, local data and family synchronization remain intact. Repeat on both physical phones. App Check acceptance is a separate gate before enforcement.

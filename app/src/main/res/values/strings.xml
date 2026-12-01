@@ -340,7 +340,10 @@
     <string name="update_title">App update</string>
     <string name="update_check">Check for updates</string>
     <string name="update_current_version">Installed version: %1$s</string>
-    <string name="update_available">Version %1$s is available.</string>
+    <string name="update_required_title">Update required</string>
+    <string name="update_available">Install the new version to keep using your budget.</string>
+    <string name="update_installed_label">Installed</string>
+    <string name="update_required_label">Required</string>
     <string name="update_checking">Checking for updates…</string>
     <string name="update_verifying">Verifying update…</string>
     <string name="update_downloading">Downloading: %1$d%%</string>
@@ -349,7 +352,6 @@
     <string name="update_download">Download update</string>
     <string name="update_retry">Retry</string>
     <string name="update_cancel">Cancel download</string>
-    <string name="update_later">Later</string>
     <string name="update_close">Close</string>
     <string name="update_current">You have the latest available version.</string>
     <string name="update_check_failed">Could not check for updates. Check your connection and retry.</string>

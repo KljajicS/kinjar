@@ -140,11 +140,12 @@ class SyncCoordinator @Inject constructor(
         }.distinctUntilChanged().flatMapLatest { (uid, _) ->
             if (uid == null) return@flatMapLatest flowOf(Unit)
             callbackFlow {
+                val firestore = services.firestore
                 val listeners = mutableListOf<com.google.firebase.firestore.ListenerRegistration>()
-                listeners += services.firestore.collection("users").document(uid).addSnapshotListener { _, _ -> trySend(Unit) }
+                listeners += firestore.collection("users").document(uid).addSnapshotListener { _, _ -> trySend(Unit) }
                 val session = store.read { db.syncSessionQueries.current().executeAsOneOrNull() }
                 if (session?.uid == uid) {
-                    val root = services.firestore.collection("families").document(session.family_id)
+                    val root = firestore.collection("families").document(session.family_id)
                     listeners += root.addSnapshotListener { _, _ -> trySend(Unit) }
                     listeners += root.collection("datasets").document(session.dataset_id).addSnapshotListener { _, _ -> trySend(Unit) }
                 }
@@ -372,7 +373,7 @@ class SyncCoordinator @Inject constructor(
         mutableStatus.value = mutableStatus.value.copy(phase = SyncPhase.REPLACEMENT_REQUIRED)
     }
 
-    suspend fun synchronize(reconcile: Boolean = false) = action {
+    suspend fun synchronize(reconcile: Boolean = false) = action(refreshVersion = true) {
         if (!configured) { mutableStatus.value = SyncStatus(); mutableObservedFamily.value = null; return@action }
         if (services.auth.currentUser == null) {
             mutableObservedFamily.value = null
@@ -617,10 +618,20 @@ class SyncCoordinator @Inject constructor(
         }
     }
 
-    private suspend fun <T> action(operation: DiagnosticOperation = DiagnosticOperation.SYNC, block: suspend () -> T): T = withContext(Dispatchers.IO) {
+    private suspend fun <T> action(
+        operation: DiagnosticOperation = DiagnosticOperation.SYNC,
+        refreshVersion: Boolean = false,
+        block: suspend () -> T,
+    ): T = withContext(Dispatchers.IO) {
         mutex.withLock {
             mutableBusy.value = true
-            try { block() } catch (e: Exception) {
+            try {
+                if (configured) {
+                    if (refreshVersion) services.checkSyncVersion()
+                    services.requireSyncVersion()
+                }
+                block()
+            } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 Diagnostics.report(operation, e)
                 mutableStatus.value = mutableStatus.value.copy(phase = if (operation == DiagnosticOperation.SYNC_CLEANUP) SyncPhase.CLEANUP_REQUIRED else when (e) {

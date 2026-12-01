@@ -3,6 +3,9 @@ package app.kinjar.ui.update
 import androidx.lifecycle.viewModelScope
 import app.kinjar.data.update.UpdateManifest
 import app.kinjar.data.update.UpdateSource
+import app.kinjar.data.update.UpdateEnvironment
+import app.kinjar.data.update.SyncVersionGate
+import app.kinjar.data.update.SyncVersionUnconfirmed
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
@@ -21,6 +24,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertThrows
 import org.junit.Before
 import org.junit.Test
 
@@ -38,6 +42,128 @@ class UpdateViewModelTest {
     }
 
     private fun model() = UpdateViewModel(source, environment).also { models += it }
+
+    @Test fun `only confirmed current version can sync including after a foreground recheck`() = runTest(dispatcher) {
+        val gate = SyncVersionGate(source, environment)
+        val vm = UpdateViewModel(source, environment, gate).also { models += it }
+        assertThrows(SyncVersionUnconfirmed::class.java) { gate.requireCurrent() }
+        source.lookup = { release.copy(versionCode = environment.versionCode) }
+        vm.onForeground()
+        runCurrent()
+        gate.requireCurrent()
+
+        val pending = CompletableDeferred<UpdateManifest>()
+        source.lookup = { pending.await() }
+        vm.onBackground()
+        vm.onForeground()
+        runCurrent()
+        assertThrows(SyncVersionUnconfirmed::class.java) { gate.requireCurrent() }
+        pending.completeExceptionally(IOException())
+        runCurrent()
+        assertThrows(SyncVersionUnconfirmed::class.java) { gate.requireCurrent() }
+        assertFalse(vm.state.value.visible)
+    }
+
+    @Test fun `background work detects required update and informs open app before sync`() = runTest(dispatcher) {
+        val gate = SyncVersionGate(source, environment)
+        val vm = UpdateViewModel(source, environment, gate).also { models += it }
+        assertTrue(runCatching { gate.checkBeforeSync() }.exceptionOrNull() is SyncVersionUnconfirmed)
+        runCurrent()
+        assertTrue(vm.state.value.visible)
+        assertEquals(release, vm.state.value.release)
+        assertEquals(release, environment.requiredRelease)
+
+        source.lookup = { release.copy(minSdk = environment.sdk + 1) }
+        assertTrue(runCatching { gate.checkBeforeSync() }.exceptionOrNull() is SyncVersionUnconfirmed)
+        assertThrows(SyncVersionUnconfirmed::class.java) { gate.requireCurrent() }
+        runCurrent()
+        assertFalse(vm.state.value.visible)
+        source.lookup = { release.copy(versionCode = environment.versionCode) }
+        gate.checkBeforeSync()
+        gate.requireCurrent()
+    }
+
+    @Test fun `confirmed update blocks dismissal and stays visible on return`() = runTest(dispatcher) {
+        val vm = model()
+        vm.onForeground()
+        assertFalse(vm.state.value.visible)
+        runCurrent()
+        assertTrue(vm.state.value.visible)
+        assertEquals(release, vm.state.value.release)
+        assertEquals(0, source.downloads)
+        vm.dismiss()
+        vm.onForeground()
+        runCurrent()
+        assertTrue(vm.state.value.visible)
+        assertEquals(1, source.checks)
+        vm.onBackground()
+        runCurrent()
+        vm.onForeground()
+        runCurrent()
+        assertTrue(vm.state.value.visible)
+        assertEquals(2, source.checks)
+    }
+
+    @Test fun `automatic current incompatible and failed checks stay hidden`() = runTest(dispatcher) {
+        val vm = model()
+        for (candidate in listOf(release.copy(versionCode = 13), release.copy(minSdk = 37), null)) {
+            source.lookup = { candidate ?: throw IOException() }
+            vm.onForeground()
+            runCurrent()
+            assertFalse(vm.state.value.visible)
+            assertNull(vm.state.value.release)
+            assertFalse(vm.state.value.busy)
+            vm.onBackground()
+            runCurrent()
+        }
+        assertEquals(3, source.checks)
+    }
+
+    @Test fun `manual check joins automatic check and exposes failure`() = runTest(dispatcher) {
+        val waiting = CompletableDeferred<UpdateManifest>()
+        source.lookup = { waiting.await() }
+        val vm = model()
+        vm.onForeground()
+        runCurrent()
+        vm.check()
+        assertTrue(vm.state.value.visible)
+        waiting.completeExceptionally(IOException())
+        runCurrent()
+        assertEquals(1, source.checks)
+        assertEquals(UpdateNotice.CHECK_FAILED, vm.state.value.notice)
+    }
+
+    @Test fun `foreground return preserves ready update without another check`() = runTest(dispatcher) {
+        val vm = model()
+        vm.onForeground()
+        runCurrent()
+        vm.download()
+        runCurrent()
+        vm.onBackground()
+        runCurrent()
+        vm.onForeground()
+        runCurrent()
+        assertEquals(1, source.checks)
+        assertTrue(vm.state.value.ready)
+        assertTrue(vm.state.value.visible)
+        assertNull(vm.state.value.handoff)
+    }
+
+    @Test fun `background cancels automatic check and next opening retries`() = runTest(dispatcher) {
+        source.lookup = { awaitCancellation() }
+        val vm = model()
+        vm.onForeground()
+        runCurrent()
+        vm.onBackground()
+        runCurrent()
+        assertFalse(vm.state.value.busy)
+        assertFalse(vm.state.value.visible)
+        source.lookup = { release }
+        vm.onForeground()
+        runCurrent()
+        assertEquals(2, source.checks)
+        assertTrue(vm.state.value.visible)
+    }
 
     @Test fun `creation never checks and explicit checks are not throttled`() = runTest(dispatcher) {
         val vm = model()
@@ -105,20 +231,26 @@ class UpdateViewModelTest {
         assertEquals(release, vm.state.value.release)
     }
 
-    @Test fun `dismissed update stays hidden until requested again`() = runTest(dispatcher) {
+    @Test fun `required update survives offline restart until installed or withdrawn`() = runTest(dispatcher) {
         val vm = model()
         vm.check()
         runCurrent()
-        assertTrue(vm.state.value.visible)
-        vm.dismiss()
-        vm.onBackground()
+        source.lookup = { throw IOException() }
+        val reopened = model()
+        assertEquals(release, reopened.state.value.release)
+        reopened.onForeground()
         runCurrent()
-        assertFalse(vm.state.value.visible)
-        assertEquals(1, source.checks)
-        vm.show()
+        reopened.dismiss()
+        assertTrue(reopened.state.value.visible)
+        environment.versionCode = release.versionCode
+        assertFalse(model().state.value.visible)
+        environment.versionCode--
+        source.lookup = { release.copy(versionCode = environment.versionCode) }
+        reopened.onBackground()
+        reopened.onForeground()
         runCurrent()
-        assertTrue(vm.state.value.visible)
-        assertEquals(1, source.checks)
+        assertFalse(reopened.state.value.visible)
+        assertNull(environment.requiredRelease)
     }
 
     @Test fun `older current and incompatible releases never become install candidates`() = runTest(dispatcher) {
@@ -228,6 +360,7 @@ class UpdateViewModelTest {
     @Test fun `debug environment does not request metadata or downloads`() = runTest(dispatcher) {
         environment.enabled = false
         val vm = model()
+        vm.onForeground()
         vm.check()
         vm.check()
         vm.show()
@@ -241,7 +374,8 @@ class UpdateViewModelTest {
 
     private class FakeEnvironment : UpdateEnvironment {
         override var enabled = true
-        override val versionCode = 13L
+        override var versionCode = 13L
+        override var requiredRelease: UpdateManifest? = null
         override val versionName = "0.3.10"
         override val sdk = 36
         var verifications = 0
