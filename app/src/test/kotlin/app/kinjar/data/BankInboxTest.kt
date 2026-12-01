@@ -19,6 +19,21 @@ import org.junit.Test
 
 class BankInboxTest {
     @Test
+    fun `Yettel account debit reaches review inbox once without creating a transaction`() = runTest {
+        val db = testDb()
+        val store = EventStore(db, "phone", FixedClock(Instant.EPOCH, ZoneOffset.UTC), Projector(db))
+        val inbox = BankInbox(db, store)
+        store.append(AccountCreated(Account("account", "Bank", Currency.RSD)))
+        inbox.bind("account", BankApp.YETTEL)
+        repeat(2) {
+            inbox.capture(BankApp.YETTEL, "delivery", 1L, "Zaduženje po tekućem računu",
+                "Tvoj tekuci racun je zaduzen za 400.00 RSD. Trenutno raspolozivo stanje je: 7,491.25 RSD.")
+        }
+        assertEquals(1, db.bankInboxQueries.pending().executeAsList().size)
+        assertEquals(0, db.txQueries.all().executeAsList().size)
+    }
+
+    @Test
     fun `capture is opt in idempotent and cleared across dataset restore`() = runTest {
         val db = testDb()
         val store = EventStore(db, "phone", FixedClock(Instant.EPOCH, ZoneOffset.UTC), Projector(db))
