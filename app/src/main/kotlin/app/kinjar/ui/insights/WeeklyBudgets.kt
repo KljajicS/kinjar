@@ -5,6 +5,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.*
@@ -36,17 +38,26 @@ internal fun weeklyRange(start: LocalDate, locale: Locale, today: LocalDate): St
 }
 
 @Composable
-internal fun WeeklyBudgetsCard(s: InsightsState, onEdit: () -> Unit) {
+internal fun WeeklyBudgetsCard(s: InsightsState, onEdit: () -> Unit, onPrevious: () -> Unit, onNext: () -> Unit) {
     val c = LocalColors.current
     val locale = LocalLocale.current.platformLocale
-    val week = weekStart(s.today)
+    val week = s.week
     var selectedCategory by rememberSaveable(week) { mutableStateOf<String?>(null) }
     Column(Modifier.fillMaxWidth().background(c.surface2, RoundedCornerShape(20.dp)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.weekly_title), style = SectionStyle, color = c.text, modifier = Modifier.weight(1f))
             TextButton(onClick = onEdit) { Text(stringResource(R.string.categories_title), color = c.primary) }
         }
-        Text(weeklyRange(week, locale, s.today), style = LabelStyle, color = c.muted)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onPrevious, enabled = s.canGoBackWeek) {
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, stringResource(R.string.weekly_previous))
+            }
+            Text(weeklyRange(week, locale, s.today), style = LabelStyle, color = c.text)
+            IconButton(onClick = onNext, enabled = s.canGoForwardWeek) {
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, stringResource(R.string.weekly_next))
+            }
+        }
+        if (s.budgets.isEmpty()) Text(stringResource(R.string.weekly_empty), style = LabelStyle, color = c.muted)
         s.budgets.forEach { p ->
             val categoryId = p.budget.categoryId
             val expanded = selectedCategory == categoryId

@@ -1,4 +1,7 @@
 <resources>
+    <string name="weekly_previous">Previous week</string>
+    <string name="weekly_next">Next week</string>
+    <string name="weekly_empty">No limits set for this week.</string>
     <string name="weekly_title">Weekly budgets</string>
     <string name="weekly_show_expenses">Show expenses</string>
     <string name="weekly_hide_expenses">Hide expenses</string>
