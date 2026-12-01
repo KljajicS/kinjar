@@ -10,6 +10,32 @@ import org.junit.Test
 
 class BankNotificationTest {
     @Test
+    fun `Yettel account debit notification is captured and parsed`() {
+        val title = "Zaduženje po tekućem računu"
+        val body = "Tvoj tekuci racun je zaduzen za 400.00 RSD. Trenutno raspolozivo stanje je: 7,491.25 RSD."
+        assertTrue(BankNotificationParser.shouldCapture(title, body))
+        val parsed = BankNotificationParser.parse(BankApp.YETTEL, title, body)
+        assertEquals(TransactionType.EXPENSE, parsed.direction)
+        assertEquals(Money.of("400.00", Currency.RSD), parsed.money)
+        assertEquals(listOf(ReportedBankBalance(BigDecimal("7491.25"), Currency.RSD, available = true)), parsed.balances)
+        assertNull(parsed.counterparty)
+        assertNull(parsed.date)
+        assertNull(parsed.transactionTime)
+    }
+
+    @Test
+    fun `Yettel account debit supports accents and grouped amounts without capturing authentication`() {
+        val body = "Tvoj tekući račun je zadužen za 1,400.00 RSD. Trenutno raspoloživo stanje je: 6,491.25 RSD."
+        assertTrue(BankNotificationParser.shouldCapture("Zaduženje po tekućem računu", body))
+        val parsed = BankNotificationParser.parse(BankApp.YETTEL, "", body)
+        assertEquals(Money.of("1400", Currency.RSD), parsed.money)
+        assertEquals(BigDecimal("6491.25"), parsed.balances.single().amount)
+        assertFalse(BankNotificationParser.shouldCapture("OTP", body))
+        assertFalse(BankNotificationParser.shouldCapture("Zaduženje po tekućem računu", "Trenutno raspolozivo stanje je: 7,491.25 RSD."))
+        assertNull(BankNotificationParser.parse(BankApp.RAIFFEISEN, "", body).direction)
+    }
+
+    @Test
     fun `Raiffeisen card balance inherits payment currency and keeps original precision`() {
         val body = """
             Koriscenje kartice 0000**0000
