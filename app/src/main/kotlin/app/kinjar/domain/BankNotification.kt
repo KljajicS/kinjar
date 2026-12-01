@@ -40,8 +40,9 @@ object BankNotificationParser {
     private val quotedAmount = Regex(amount)
     private val namedCounterparty = Regex("""(?im)^\s*(?:mesto|platilac):\s*([^\r\n]+)""")
     private val yettelPurchase = Regex("""(?is)^\s*karticom\s+[^,]+,\s*iznos:\s*$amount,\s*\d{2}\.\d{2}\.\d{4},\s*(.+)""")
+    private val yettelDebit = Regex("""(?i)^\s*tvoj teku[cć]i ra[cč]un je zadu[zž]en za\s+$amount""")
     private val cardBalance = Regex("""(?im)^\s*stanje:\s*([+-]?[\d.,]+(?:[ \u00a0]\d{3})*)\s*$""")
-    private val available = Regex("""(?i)trenutno raspolo[zž]ivo:\s*""")
+    private val available = Regex("""(?i)trenutno raspolo[zž]ivo(?: stanje je)?:\s*""")
     private val sensitive = Regex("""\b(otp|3ds|lozinka|pin|jednokratn\w*|verifikacion\w*|autorizacion\w*)\b|potvrdite transakciju""")
     private val transactionCue = Regex("""\b(iznos|uplata|isplata|odliv|priliv|prenos|transfer|bankomat|atm|transakcij\w*|kartic\w*)\b""")
     private val cash = Regex("""\b(bankomat\w*|atm|podizanje gotovine)\b""")
@@ -49,8 +50,9 @@ object BankNotificationParser {
 
     fun shouldCapture(title: String, body: String): Boolean {
         val text = plain("$title $body")
-        return !sensitive.containsMatchIn(text) && transactionCue.containsMatchIn(text) &&
-            (amountLine.containsMatchIn(body) || datePattern.containsMatchIn(body) || cash.containsMatchIn(text))
+        return !sensitive.containsMatchIn(text) && (yettelDebit.containsMatchIn(body) ||
+            (transactionCue.containsMatchIn(text) &&
+                (amountLine.containsMatchIn(body) || datePattern.containsMatchIn(body) || cash.containsMatchIn(text))))
     }
 
     fun parse(bank: BankApp, title: String, body: String): BankNotification {
@@ -58,12 +60,13 @@ object BankNotificationParser {
         val cardUse = bank == BankApp.RAIFFEISEN && text.trimStart().startsWith("koriscenje kartice ")
         val incoming = bank == BankApp.RAIFFEISEN && text.trimStart().startsWith("imate uplatu po racunu ")
         val purchase = if (bank == BankApp.YETTEL && plain(title).trim() == "transakcija je izvrsena") yettelPurchase.find(body) else null
-        val amountMatch = amountLine.find(body)
+        val debit = if (bank == BankApp.YETTEL) yettelDebit.find(body) else null
+        val amountMatch = debit ?: amountLine.find(body)
         val dateMatch = datePattern.find(body)
         val date = dateMatch?.let { runCatching { LocalDate.parse(it.groupValues[1], dateFormat) }.getOrNull() }
         val time = dateMatch?.groups?.get(2)?.value?.let { runCatching { LocalTime.parse(it) }.getOrNull() }
         val money = amountMatch?.let {
-            decimal(it.groupValues[1], commaDecimal = purchase == null, scale = 2)?.takeIf { it.signum() > 0 }
+            decimal(it.groupValues[1], commaDecimal = purchase == null && debit == null, scale = 2)?.takeIf { it.signum() > 0 }
                 ?.let { value -> Money.of(value, Currency.valueOf(it.groupValues[2].uppercase(Locale.ROOT))) }
         }
         val balances = when {
@@ -72,7 +75,7 @@ object BankNotificationParser {
                 ?.let { ReportedBankBalance(it, money.currency, available = false) })
             bank == BankApp.YETTEL -> available.find(body)?.let { label ->
                 quotedAmount.findAll(body.substring(label.range.last + 1)).mapNotNull {
-                    decimal(it.groupValues[1], commaDecimal = true, scale = 12)?.let { value ->
+                    decimal(it.groupValues[1], commaDecimal = debit == null, scale = 12)?.let { value ->
                         ReportedBankBalance(value, Currency.valueOf(it.groupValues[2]), available = true)
                     }
                 }.toList()
@@ -86,7 +89,7 @@ object BankNotificationParser {
             when {
                 withdrawal -> TransactionType.TRANSFER
                 incoming -> TransactionType.INCOME
-                cardUse || purchase != null -> TransactionType.EXPENSE
+                cardUse || purchase != null || debit != null -> TransactionType.EXPENSE
                 else -> null
             },
             money, counterparty?.takeIf(String::isNotBlank), date, if (date != null && time != null) date.atTime(time) else null,
