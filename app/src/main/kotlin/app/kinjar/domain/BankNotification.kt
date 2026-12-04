@@ -26,6 +26,12 @@ data class BankNotification(
     val cashWithdrawal: Boolean = false,
 )
 
+fun BankNotification.amountFromBalance(currentBalance: Money): Money? {
+    if (direction != TransactionType.EXPENSE || money?.currency != Currency.USD || currentBalance.currency != Currency.EUR) return null
+    val reported = balances.singleOrNull { !it.available && it.currency == Currency.EUR } ?: return null
+    return (currentBalance - Money.of(reported.amount, Currency.EUR)).takeUnless { it.isNegative || it.isZero }
+}
+
 fun Transaction.bankMovement(accountId: String): Money? = when {
     this.accountId == accountId -> if (type == TransactionType.INCOME || type == TransactionType.LOAN_RECEIPT) money else -money
     toAccountId == accountId -> received ?: money
@@ -72,7 +78,7 @@ object BankNotificationParser {
         val balances = when {
             cardUse && money != null -> listOfNotNull(cardBalance.find(body)?.groupValues?.get(1)
                 ?.let { decimal(it, commaDecimal = true, scale = 12) }
-                ?.let { ReportedBankBalance(it, money.currency, available = false) })
+                ?.let { ReportedBankBalance(it, if (money.currency == Currency.USD) Currency.EUR else money.currency, available = false) })
             bank == BankApp.YETTEL -> available.find(body)?.let { label ->
                 quotedAmount.findAll(body.substring(label.range.last + 1)).mapNotNull {
                     decimal(it.groupValues[1], commaDecimal = debit == null, scale = 12)?.let { value ->

@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="bank_balance_difference">Iznos u EUR je razlika sačuvanog stanja i stanja iz obaveštenja. Pre čuvanja proveri da su prethodne transakcije unete.</string>
     <string name="bank_notifications">Obaveštenja banke</string>
     <string name="bank_app">Aplikacija banke</string>
     <string name="bank_off">Isključeno</string>
