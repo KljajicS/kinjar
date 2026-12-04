@@ -10,6 +10,26 @@ import org.junit.Test
 
 class BankNotificationTest {
     @Test
+    fun `Raiffeisen USD purchase uses EUR balance difference rounded to cents`() {
+        val parsed = BankNotificationParser.parse(BankApp.RAIFFEISEN, "", """
+            Koriscenje kartice 4054**2758
+            Datum: 04.12.2026 09:23:02
+            Iznos: 200,00 USD
+            Mesto: ANTHROPIC* CLAUDE SUB +14152360599 US
+            Stanje: 18.433,22978
+        """.trimIndent())
+        assertEquals(Money.of("200", Currency.USD), parsed.money)
+        assertEquals(ReportedBankBalance(BigDecimal("18433.22978"), Currency.EUR, false), parsed.balances.single())
+        assertEquals(Money.of("172.00", Currency.EUR), parsed.amountFromBalance(Money.of("18605.23", Currency.EUR)))
+        assertNull(parsed.amountFromBalance(Money.of("18433.23", Currency.EUR)))
+        assertNull(parsed.amountFromBalance(Money.of("18000", Currency.EUR)))
+        assertNull(parsed.amountFromBalance(Money.of("18605.23", Currency.RSD)))
+        assertNull(parsed.copy(balances = emptyList()).amountFromBalance(Money.of("18605.23", Currency.EUR)))
+        assertNull(parsed.copy(direction = TransactionType.INCOME).amountFromBalance(Money.of("18605.23", Currency.EUR)))
+        assertNull(parsed.copy(money = Money.of("200", Currency.EUR)).amountFromBalance(Money.of("18605.23", Currency.EUR)))
+    }
+
+    @Test
     fun `Yettel account debit notification is captured and parsed`() {
         val title = "Zaduženje po tekućem računu"
         val body = "Tvoj tekuci racun je zaduzen za 400.00 RSD. Trenutno raspolozivo stanje je: 7,491.25 RSD."

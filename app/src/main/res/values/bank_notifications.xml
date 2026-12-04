@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="bank_balance_difference">EUR amount uses your saved balance minus the notification balance. Check earlier transactions are recorded before saving.</string>
     <string name="bank_notifications">Bank notifications</string>
     <string name="bank_app">Bank app</string>
     <string name="bank_off">Off</string>

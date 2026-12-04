@@ -12,6 +12,8 @@ Android can hide notification text it classifies as sensitive, even after you gr
 
 ## Account balances
 
+For Raiffeisen USD card purchases paid from EUR, the review suggests the EUR account and calculates the charge as its saved balance minus the notification's `Stanje`, rounded to cents. The original USD amount remains in the notification. Review earlier transactions first: missing entries also contribute to this difference. A missing, non-positive, or already superseded difference requires manual entry. These charges do not establish a verified bank balance.
+
 For a recognized Raiffeisen card alert with an exact bank time, compare the reported balance with the bank app before choosing **Use verified bank balance**. The reported balance is rounded to the account's displayed precision. If the alert is older than the verified balance, choose whether it was already included. The app keeps the newer balance when a covered movement is recorded later. Each side of a transfer is reconciled independently.
 
 Yettel's available balance is displayed for reference. Date-only alerts cannot establish the order of transactions on the same day. If you edit or delete a covered transaction, Kinjar flags the checkpoint in account settings and shows the balance derived from transactions until you reconcile again.

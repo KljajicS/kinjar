@@ -66,11 +66,13 @@ import app.kinjar.domain.Account
 import app.kinjar.domain.BankApp
 import app.kinjar.domain.BankBalanceAction
 import app.kinjar.domain.BankBalanceCheckpoint
+import app.kinjar.domain.Currency
 import app.kinjar.domain.Money
 import app.kinjar.domain.Transaction
 import app.kinjar.domain.TransactionSource
 import app.kinjar.domain.TransactionType
 import app.kinjar.domain.bankMovement
+import app.kinjar.domain.amountFromBalance
 import app.kinjar.domain.bankTimestamp
 import app.kinjar.domain.newId
 import app.kinjar.ui.WriteFeedback
@@ -109,7 +111,8 @@ import kotlinx.coroutines.flow.combine
 
 data class BankInboxState(val drafts: List<BankDraft>, val bindings: Map<String, BankApp>, val accounts: List<Account>) {
     fun suggestedAccount(draft: BankDraft): Account? = accounts.singleOrNull {
-        bindings[it.id] == draft.bank && it.currency == draft.parsed.money?.currency
+        bindings[it.id] == draft.bank && it.currency ==
+            (draft.parsed.balances.singleOrNull { balance -> !balance.available }?.currency ?: draft.parsed.money?.currency)
     }
 
     fun forAccount(accountId: String?): List<BankDraft> = if (accountId == null) drafts else {
@@ -276,11 +279,23 @@ fun BankReviewScreen(id: String, onBack: () -> Unit, vm: BankInboxViewModel = hi
             return@Column
         }
         val parsed = draft.parsed
+        fun suggestedAmount(accountId: String?): String {
+            val account = s.accounts.find { it.id == accountId } ?: return ""
+            if (account.currency == parsed.money?.currency) return parsed.money.amount.toPlainString()
+            val balance = financial.home.balances[account.id] ?: return ""
+            val checkpoint = financial.bankCheckpoints[account.id]
+            val time = parsed.transactionTime?.bankTimestamp() ?: return ""
+            if (account.id in financial.home.bankReconciliationNeeded || checkpoint != null && time <= checkpoint.asOf) return ""
+            if (s.bindings[account.id] != draft.bank) return ""
+            return parsed.amountFromBalance(balance)?.amount?.toPlainString().orEmpty()
+        }
         var accountId by rememberSaveable(id) { mutableStateOf(s.suggestedAccount(draft)?.id) }
         var otherId by rememberSaveable(id) { mutableStateOf<String?>(null) }
         var type by rememberSaveable(id) { mutableStateOf(parsed.direction) }
         var incoming by rememberSaveable(id) { mutableStateOf(parsed.direction == TransactionType.INCOME) }
-        var amount by rememberSaveable(id) { mutableStateOf(parsed.money?.amount?.toPlainString().orEmpty()) }
+        var amount by rememberSaveable(id) {
+            mutableStateOf(if (accountId == null) parsed.money?.amount?.toPlainString().orEmpty() else suggestedAmount(accountId))
+        }
         var otherAmount by rememberSaveable(id) { mutableStateOf("") }
         var categoryId by rememberSaveable(id) { mutableStateOf<String?>(null) }
         var merchant by rememberSaveable(id) { mutableStateOf(parsed.counterparty.orEmpty()) }
@@ -322,8 +337,11 @@ fun BankReviewScreen(id: String, onBack: () -> Unit, vm: BankInboxViewModel = hi
         }
         val chooseBankAccount: (String) -> Unit = { nextId ->
             if (s.accounts.firstOrNull { it.id == nextId }?.currency != (account?.currency ?: parsed.money?.currency)) {
-                amount = ""
+                amount = suggestedAmount(nextId)
                 otherAmount = ""
+            }
+            if (nextId != accountId && parsed.money?.currency == Currency.USD && s.accounts.find { it.id == nextId }?.currency == Currency.EUR) {
+                amount = suggestedAmount(nextId)
             }
             accountId = nextId
             if (otherId == nextId) otherId = null
@@ -354,6 +372,9 @@ fun BankReviewScreen(id: String, onBack: () -> Unit, vm: BankInboxViewModel = hi
                 linking = false
                 balanceChoice = null
             })
+            if (parsed.money?.currency == Currency.USD && account?.currency == Currency.EUR) {
+                Text(stringResource(R.string.bank_balance_difference), style = LabelStyle, color = c.muted)
+            }
             if (transfer) {
                 if (!parsed.cashWithdrawal) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     SelectPill(stringResource(R.string.bank_money_out), !incoming, { incoming = false; linking = false; balanceChoice = null })
