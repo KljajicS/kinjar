@@ -105,6 +105,17 @@ class BankNotificationTest {
     }
 
     @Test
+    fun `Yettel ATM withdrawal prefills the transfer amount`() {
+        val title = "Transakcija je izvršena"
+        val body = "Karticom 0000****0000, isplata: 10,000.00 RSD, 05.12.2026, ATM TEST . Trenutno raspolozivo: 123,45 RSD"
+        assertTrue(BankNotificationParser.shouldCapture(title, body))
+        val parsed = BankNotificationParser.parse(BankApp.YETTEL, title, body)
+        assertTrue(parsed.cashWithdrawal)
+        assertEquals(TransactionType.TRANSFER, parsed.direction)
+        assertEquals(Money.of("10000", Currency.RSD), parsed.money)
+    }
+
+    @Test
     fun `unknown transfer remains reviewable and authentication is ignored`() {
         val transfer = "Prenos sredstava: Iznos: 100,00 EUR"
         assertTrue(BankNotificationParser.shouldCapture("", transfer))
