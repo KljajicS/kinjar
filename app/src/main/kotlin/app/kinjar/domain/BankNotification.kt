@@ -41,11 +41,11 @@ fun Transaction.bankMovement(accountId: String): Money? = when {
 object BankNotificationParser {
     private val datePattern = Regex("""\b(\d{2}\.\d{2}\.\d{4})(?:\s+(\d{2}:\d{2}:\d{2}))?""")
     private val dateFormat = DateTimeFormatter.ofPattern("dd.MM.uuuu", Locale.ROOT).withResolverStyle(ResolverStyle.STRICT)
-    private const val amount = """([+-]?[\d.,]+(?:[ \u00a0]\d{3})*)\s+(RSD|EUR|USD)\b"""
+    private const val amount = """(?<value>[+-]?[\d.,]+(?:[ \u00a0]\d{3})*)\s+(?<currency>RSD|EUR|USD)\b"""
     private val amountLine = Regex("""(?i)\biznos:\s*$amount""")
     private val quotedAmount = Regex(amount)
     private val namedCounterparty = Regex("""(?im)^\s*(?:mesto|platilac):\s*([^\r\n]+)""")
-    private val yettelPurchase = Regex("""(?is)^\s*karticom\s+[^,]+,\s*iznos:\s*$amount,\s*\d{2}\.\d{2}\.\d{4},\s*(.+)""")
+    private val yettelCard = Regex("""(?is)^\s*karticom\s+[^,]+,\s*(?<kind>iznos|isplata):\s*$amount,\s*\d{2}\.\d{2}\.\d{4},\s*(?<place>.+)""")
     private val yettelDebit = Regex("""(?i)^\s*tvoj teku[cć]i ra[cč]un je zadu[zž]en za\s+$amount""")
     private val cardBalance = Regex("""(?im)^\s*stanje:\s*([+-]?[\d.,]+(?:[ \u00a0]\d{3})*)\s*$""")
     private val available = Regex("""(?i)trenutno raspolo[zž]ivo(?: stanje je)?:\s*""")
@@ -65,15 +65,15 @@ object BankNotificationParser {
         val text = plain(body)
         val cardUse = bank == BankApp.RAIFFEISEN && text.trimStart().startsWith("koriscenje kartice ")
         val incoming = bank == BankApp.RAIFFEISEN && text.trimStart().startsWith("imate uplatu po racunu ")
-        val purchase = if (bank == BankApp.YETTEL && plain(title).trim() == "transakcija je izvrsena") yettelPurchase.find(body) else null
+        val card = if (bank == BankApp.YETTEL && plain(title).trim() == "transakcija je izvrsena") yettelCard.find(body) else null
         val debit = if (bank == BankApp.YETTEL) yettelDebit.find(body) else null
-        val amountMatch = debit ?: amountLine.find(body)
+        val amountMatch = card ?: debit ?: amountLine.find(body)
         val dateMatch = datePattern.find(body)
         val date = dateMatch?.let { runCatching { LocalDate.parse(it.groupValues[1], dateFormat) }.getOrNull() }
         val time = dateMatch?.groups?.get(2)?.value?.let { runCatching { LocalTime.parse(it) }.getOrNull() }
         val money = amountMatch?.let {
-            decimal(it.groupValues[1], commaDecimal = purchase == null && debit == null, scale = 2)?.takeIf { it.signum() > 0 }
-                ?.let { value -> Money.of(value, Currency.valueOf(it.groupValues[2].uppercase(Locale.ROOT))) }
+            decimal(it.groups["value"]!!.value, commaDecimal = card == null && debit == null, scale = 2)?.takeIf { it.signum() > 0 }
+                ?.let { value -> Money.of(value, Currency.valueOf(it.groups["currency"]!!.value.uppercase(Locale.ROOT))) }
         }
         val balances = when {
             cardUse && money != null -> listOfNotNull(cardBalance.find(body)?.groupValues?.get(1)
@@ -88,14 +88,14 @@ object BankNotificationParser {
             }.orEmpty()
             else -> emptyList()
         }
-        val withdrawal = cash.containsMatchIn(text)
+        val withdrawal = card?.groups?.get("kind")?.value.equals("isplata", ignoreCase = true) || cash.containsMatchIn(text)
         val counterparty = namedCounterparty.find(body)?.groupValues?.get(1)?.trim()
-            ?: purchase?.groupValues?.get(3)?.let { available.split(it, limit = 2).first().trim().trimEnd('.').trim() }
+            ?: card?.groups?.get("place")?.value?.let { available.split(it, limit = 2).first().trim().trimEnd('.').trim() }
         return BankNotification(
             when {
                 withdrawal -> TransactionType.TRANSFER
                 incoming -> TransactionType.INCOME
-                cardUse || purchase != null || debit != null -> TransactionType.EXPENSE
+                cardUse || card != null || debit != null -> TransactionType.EXPENSE
                 else -> null
             },
             money, counterparty?.takeIf(String::isNotBlank), date, if (date != null && time != null) date.atTime(time) else null,
