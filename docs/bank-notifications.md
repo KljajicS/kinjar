@@ -6,9 +6,21 @@
 4. Check the amount and account. Pick a category for expenses and income. For a transfer, choose both accounts and enter the actual amount on each side if currencies differ.
 5. Tap **Save transaction**, **Link existing transaction**, or **Skip**. When both banks report the same transfer, save it from either alert and link the other to the saved transaction.
 
+Yettel account credits open as income. Raiffeisen Moja mBanka Biznis payment approval requests open as suggested expenses. Check the payment went through before saving, or skip a rejected or canceled request.
+
+Switching between expense, income and transfer keeps the amount you entered. For transfers, check **From account** and **To account**. An incoming payment places the bank account on the receiving side. Use the arrows to reverse the accounts. Each currency keeps its own edited amount.
+
 ATM withdrawals are transfers to cash. An incoming payment from your own account can also be changed to a transfer. Kinjar suggests the configured account by bank and currency when the match is unique. For a card that draws from multiple currencies, check which account was actually charged.
 
 Android can hide notification text it classifies as sensitive, even after you grant access. If an alert stays visible in Android but Kinjar receives no readable transaction details, enter the transaction manually.
+
+## Check notification delivery
+
+Open **Settings → Bank notifications** to check Android access and the service connection separately. If disconnected, tap **Reconnect**. Kinjar also requests reconnection after a disconnect and when the app resumes, limiting automatic requests to once every 30 seconds.
+
+When the service connects or you tap **Check now**, Kinjar checks notifications still visible on this phone. Dismissed notifications cannot be recovered. New bank bindings exclude notifications posted before the bank was enabled. Bindings created before this feature have no recorded start date, so existing visible alerts for those banks are eligible. Checking again ignores the same Android delivery even if you already linked or skipped it.
+
+The dialog shows the latest observed notification time and result for each bank during the current app process. It contains no message text, card numbers or amounts. A filtered result can include authentication messages. If the text was unavailable, check what the bank displays on the phone. If the service is connected but the notification is missing, keep it visible and use **Check now**.
 
 ## Account balances
 

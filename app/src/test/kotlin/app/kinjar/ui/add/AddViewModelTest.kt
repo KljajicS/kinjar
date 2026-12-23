@@ -373,6 +373,21 @@ class AddViewModelTest {
         assertFalse(vm.state.value.canSave)
     }
 
+    @Test fun `switching transaction type keeps the latest typed amount across accounts and currencies`() = runTest(dispatcher) {
+        remembered[TransactionType.EXPENSE] = "cash"
+        remembered[TransactionType.INCOME] = "eur"
+        val vm = seeded()
+        vm.setAmount("123,50")
+        vm.setType(TransactionType.INCOME)
+        assertEquals("123.50", vm.state.value.amount.text)
+        vm.setAmount("42.10")
+        vm.setType(TransactionType.TRANSFER)
+        assertEquals("42.10", vm.state.value.amount.text)
+        vm.setAmount("98.00")
+        vm.setType(TransactionType.EXPENSE)
+        assertEquals("98.00", vm.state.value.amount.text)
+    }
+
     @Test fun `income and expense recall separate remembered accounts and currencies`() = runTest(dispatcher) {
         remembered[TransactionType.EXPENSE] = "cash"
         remembered[TransactionType.INCOME] = "eur"

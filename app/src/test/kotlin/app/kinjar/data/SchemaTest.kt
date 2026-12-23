@@ -4,6 +4,22 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class SchemaTest {
+    @Test fun `notification recovery migration preserves existing bank opt in`() {
+        val driver = app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver(app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver.IN_MEMORY)
+        try {
+            driver.execute(null, "CREATE TABLE account (id TEXT PRIMARY KEY, archived INTEGER NOT NULL)", 0)
+            driver.execute(null, "INSERT INTO account VALUES ('card', 0)", 0)
+            app.kinjar.data.db.KinjarDb.Schema.migrate(driver, 19, 21)
+            driver.execute(null, "INSERT INTO bank_binding VALUES ('card', 'YETTEL')", 0)
+            app.kinjar.data.db.KinjarDb.Schema.migrate(driver, 21, 22)
+            val queries = app.kinjar.data.db.KinjarDb(driver).bankInboxQueries
+            assertEquals("YETTEL", queries.bindings().executeAsOne().bank)
+            assertEquals(0L, queries.enabledSince("YETTEL").executeAsOne().min)
+        } finally {
+            driver.close()
+        }
+    }
+
     @Test fun `account appearance migration preserves existing account fields`() {
         val driver = app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver(app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver.IN_MEMORY)
         try {

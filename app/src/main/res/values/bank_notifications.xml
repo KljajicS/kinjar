@@ -15,8 +15,8 @@
     <string name="bank_income">Income</string>
     <string name="bank_transfer">Transfer</string>
     <string name="bank_amount">Amount %1$s</string>
-    <string name="bank_money_out">Money out</string>
-    <string name="bank_money_in">Money in</string>
+    <string name="bank_swap_accounts">Reverse transfer direction</string>
+    <string name="bank_payment_request">The bank is asking you to approve this payment. Check that it went through before saving.</string>
     <string name="bank_from">From account</string>
     <string name="bank_to">To account</string>
     <string name="bank_available">Bank available balance: %1$s</string>
@@ -39,4 +39,22 @@
         <item quantity="one">%d bank notification to review</item>
         <item quantity="other">%d bank notifications to review</item>
     </plurals>
+    <string name="bank_access_on">Notification access granted</string>
+    <string name="bank_access_off">Notification access off</string>
+    <string name="bank_connected">Service connected</string>
+    <string name="bank_disconnected">Service disconnected</string>
+    <string name="bank_scanned">Last check of active notifications %1$s</string>
+    <string name="bank_scan_failed">Could not check notifications. Try again.</string>
+    <string name="bank_no_delivery">No bank notifications detected in this session.</string>
+    <string name="bank_last_delivery">%1$s · %2$s\n%3$s</string>
+    <string name="bank_captured">Added to the inbox</string>
+    <string name="bank_duplicate">Already recorded</string>
+    <string name="bank_filtered">Message did not pass the transaction filter</string>
+    <string name="bank_unreadable">No readable message text</string>
+    <string name="bank_disabled">Bank was off for this notification</string>
+    <string name="bank_paused">Capture paused during sync recovery or restore</string>
+    <string name="bank_capture_failed">Could not process this notification</string>
+    <string name="bank_check_hint">Select a bank under Accounts. Only notifications still visible on this phone can be recovered.</string>
+    <string name="bank_check_now">Check now</string>
+    <string name="bank_reconnect">Reconnect</string>
 </resources>

@@ -1,6 +1,7 @@
 package app.kinjar.domain
 
 import java.math.BigDecimal
+import java.time.LocalDate
 import java.time.LocalDateTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -9,6 +10,48 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BankNotificationTest {
+    @Test
+    fun `Yettel incoming account payment reads grouped amount and available balance with or without accents`() {
+        val title = "Uplata na tekući račun"
+        for (body in listOf(
+            "Na tvoj tekuci racun je uplaceno 6,000.00 RSD. Trenutno raspolozivo stanje je: 123,456.78 RSD.",
+            "Na tvoj tekući račun je uplaćeno 6,000.00 RSD. Trenutno raspoloživo stanje je: 123,456.78 RSD.",
+        )) {
+            assertTrue(BankNotificationParser.shouldCapture(title, body))
+            val parsed = BankNotificationParser.parse(BankApp.YETTEL, title, body)
+            assertEquals(TransactionType.INCOME, parsed.direction)
+            assertEquals(Money.of("6000", Currency.RSD), parsed.money)
+            assertEquals(ReportedBankBalance(BigDecimal("123456.78"), Currency.RSD, true), parsed.balances.single())
+            assertNull(parsed.date)
+            assertNull(parsed.transactionTime)
+            assertNull(parsed.counterparty)
+            assertFalse(parsed.requiresConfirmation)
+            assertFalse(BankNotificationParser.shouldCapture("OTP", body))
+            assertNull(BankNotificationParser.parse(BankApp.RAIFFEISEN, title, body).direction)
+        }
+    }
+
+    @Test
+    fun `Raiffeisen business payment request suggests an expense pending confirmation`() {
+        val title = "Raiffeisen banka"
+        for (amount in listOf("18900", "6000")) {
+            val body = "Iznos ${amount}RSD| Primalac: TEST| Datum 21.12.2026.| " +
+                "Prijavite se u Moja mBanka Biznis i potvrdite placanje tako što cete odabrati „Token“, " +
+                "zatim „Pouzdana autentifikacija“."
+            assertTrue(BankNotificationParser.shouldCapture(title, body))
+            val parsed = BankNotificationParser.parse(BankApp.RAIFFEISEN, title, body)
+            assertTrue(parsed.requiresConfirmation)
+            assertEquals(TransactionType.EXPENSE, parsed.direction)
+            assertEquals(Money.of(amount, Currency.RSD), parsed.money)
+            assertEquals("TEST", parsed.counterparty)
+            assertEquals(LocalDate.of(2026, 12, 21), parsed.date)
+            assertNull(parsed.transactionTime)
+            assertTrue(parsed.balances.isEmpty())
+            assertFalse(BankNotificationParser.shouldCapture(title, "$body OTP"))
+            assertFalse(BankNotificationParser.parse(BankApp.YETTEL, title, body).requiresConfirmation)
+        }
+    }
+
     @Test
     fun `Raiffeisen USD purchase uses EUR balance difference rounded to cents`() {
         val parsed = BankNotificationParser.parse(BankApp.RAIFFEISEN, "", """
