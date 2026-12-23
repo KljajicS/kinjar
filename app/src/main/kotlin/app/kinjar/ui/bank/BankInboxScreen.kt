@@ -26,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.SwapVert
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Checkbox
@@ -256,6 +257,32 @@ fun BankInboxScreen(accountId: String?, onBack: () -> Unit, onReview: (String) -
     }
 }
 
+// Keep edits by currency so changing the transfer direction never reinterprets an FX amount.
+internal data class BankReviewAmounts(private val edits: Map<Currency?, String> = emptyMap()) : java.io.Serializable {
+    operator fun get(currency: Currency?): String? = edits[currency]
+
+    fun edit(currency: Currency?, text: String) = BankReviewAmounts(edits + (currency to text))
+
+    fun select(currency: Currency): BankReviewAmounts {
+        val unassigned = edits[null] ?: return this
+        return BankReviewAmounts((edits - null) + (currency to unassigned))
+    }
+}
+
+internal class BankReviewMovement(
+    type: TransactionType?, bankIsDestination: Boolean, bank: Account?, other: Account?,
+    amount: Money?, otherAmount: Money?,
+) {
+    private val transfer = type == TransactionType.TRANSFER
+    private val incoming = transfer && bankIsDestination
+    val fx = transfer && bank != null && other != null && bank.currency != other.currency
+    val source = if (incoming) other else bank
+    val destination = if (!transfer) null else if (incoming) bank else other
+    val sent = if (incoming && fx) otherAmount else amount
+    val received = if (!fx) null else if (incoming) amount else otherAmount
+    val signed = if (type == TransactionType.INCOME || incoming) amount else amount?.let { -it }
+}
+
 @Composable
 fun BankReviewScreen(id: String, onBack: () -> Unit, vm: BankInboxViewModel = hiltViewModel()) {
     val state by vm.load.state.collectAsStateWithLifecycle()
@@ -293,10 +320,7 @@ fun BankReviewScreen(id: String, onBack: () -> Unit, vm: BankInboxViewModel = hi
         var otherId by rememberSaveable(id) { mutableStateOf<String?>(null) }
         var type by rememberSaveable(id) { mutableStateOf(parsed.direction) }
         var incoming by rememberSaveable(id) { mutableStateOf(parsed.direction == TransactionType.INCOME) }
-        var amount by rememberSaveable(id) {
-            mutableStateOf(if (accountId == null) parsed.money?.amount?.toPlainString().orEmpty() else suggestedAmount(accountId))
-        }
-        var otherAmount by rememberSaveable(id) { mutableStateOf("") }
+        var edits by rememberSaveable(id) { mutableStateOf(BankReviewAmounts()) }
         var categoryId by rememberSaveable(id) { mutableStateOf<String?>(null) }
         var merchant by rememberSaveable(id) { mutableStateOf(parsed.counterparty.orEmpty()) }
         var dateText by rememberSaveable(id) {
@@ -308,15 +332,19 @@ fun BankReviewScreen(id: String, onBack: () -> Unit, vm: BankInboxViewModel = hi
         val date = LocalDate.parse(dateText)
         val account = s.accounts.find { it.id == accountId }
         val other = s.accounts.find { it.id == otherId }
+        val currency = account?.currency ?: parsed.money?.currency
+        val amount = edits[currency] ?: if (account == null) parsed.money?.amount?.toPlainString().orEmpty() else suggestedAmount(account.id)
+        val otherAmount = other?.let { edits[it.currency] }.orEmpty()
         val movement = account?.let { parseMoneyInput(amount, it.currency) }?.takeUnless { it.isZero }
         val transfer = type == TransactionType.TRANSFER
-        val fx = transfer && other != null && account != null && other.currency != account.currency
         val otherMoney = other?.let { parseMoneyInput(otherAmount, it.currency) }?.takeUnless { it.isZero }
+        val review = BankReviewMovement(type, incoming, account, other, movement, otherMoney)
+        val fx = review.fx
         val validCategories = categories.filter { it.kind == type?.categoryKind }
         val category = validCategories.find { it.id == categoryId }
         val canSave = account != null && movement != null && type != null && (if (transfer) other != null && other.id != account.id && (!fx || otherMoney != null) else category != null)
         val locale = LocalLocale.current.platformLocale
-        val signed = if (type == TransactionType.INCOME || transfer && incoming) movement else movement?.let { -it }
+        val signed = review.signed
         val reported = parsed.balances.singleOrNull { !it.available && it.currency == account?.currency }
         val bankTime = parsed.transactionTime?.bankTimestamp()
         val anchor = accountId?.let { financial.bankCheckpoints[it] }
@@ -336,20 +364,13 @@ fun BankReviewScreen(id: String, onBack: () -> Unit, vm: BankInboxViewModel = hi
                 it.type != TransactionType.LOAN_RECEIPT && it.bankMovement(account.id) == signed && (type == null || it.type == type)
         }
         val chooseBankAccount: (String) -> Unit = { nextId ->
-            if (s.accounts.firstOrNull { it.id == nextId }?.currency != (account?.currency ?: parsed.money?.currency)) {
-                amount = suggestedAmount(nextId)
-                otherAmount = ""
-            }
-            if (nextId != accountId && parsed.money?.currency == Currency.USD && s.accounts.find { it.id == nextId }?.currency == Currency.EUR) {
-                amount = suggestedAmount(nextId)
-            }
+            edits = edits.select(s.accounts.first { it.id == nextId }.currency)
             accountId = nextId
             if (otherId == nextId) otherId = null
             linking = false
             balanceChoice = null
         }
         val chooseOtherAccount: (String) -> Unit = { nextId ->
-            if (s.accounts.firstOrNull { it.id == nextId }?.currency != other?.currency) otherAmount = ""
             otherId = nextId
             linking = false
         }
@@ -367,8 +388,11 @@ fun BankReviewScreen(id: String, onBack: () -> Unit, vm: BankInboxViewModel = hi
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text(stringResource(draft.bank.label()), style = LabelStyle, color = c.muted)
-            TransactionAmountField(amount, account?.currency?.name ?: parsed.money?.currency?.name.orEmpty(), {
-                amount = AmountInput(amount).edit(it).text
+            if (parsed.requiresConfirmation) {
+                Text(stringResource(R.string.bank_payment_request), style = BodyStyle, color = c.text)
+            }
+            TransactionAmountField(amount, currency?.name.orEmpty(), {
+                edits = edits.edit(currency, AmountInput(amount).edit(it).text)
                 linking = false
                 balanceChoice = null
             })
@@ -376,25 +400,30 @@ fun BankReviewScreen(id: String, onBack: () -> Unit, vm: BankInboxViewModel = hi
                 Text(stringResource(R.string.bank_balance_difference), style = LabelStyle, color = c.muted)
             }
             if (transfer) {
-                if (!parsed.cashWithdrawal) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    SelectPill(stringResource(R.string.bank_money_out), !incoming, { incoming = false; linking = false; balanceChoice = null })
-                    SelectPill(stringResource(R.string.bank_money_in), incoming, { incoming = true; linking = false; balanceChoice = null })
-                }
                 val otherAccounts = s.accounts.filter { it.id != accountId }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val balances = financial.home.balances
-                    val from = stringResource(R.string.bank_from)
-                    val to = stringResource(R.string.bank_to)
-                    if (incoming) {
-                        AccountBox(from, otherAccounts, otherId, chooseOtherAccount, Modifier.weight(1f), balances)
-                        AccountBox(to, s.accounts, accountId, chooseBankAccount, Modifier.weight(1f), balances)
-                    } else {
-                        AccountBox(from, s.accounts, accountId, chooseBankAccount, Modifier.weight(1f), balances)
-                        AccountBox(to, otherAccounts, otherId, chooseOtherAccount, Modifier.weight(1f), balances)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AccountBox(stringResource(R.string.bank_from), if (incoming) otherAccounts else s.accounts,
+                            review.source?.id, if (incoming) chooseOtherAccount else chooseBankAccount,
+                            Modifier.fillMaxWidth(), financial.home.balances)
+                        AccountBox(stringResource(R.string.bank_to), if (incoming) s.accounts else otherAccounts,
+                            review.destination?.id, if (incoming) chooseBankAccount else chooseOtherAccount,
+                            Modifier.fillMaxWidth(), financial.home.balances)
+                    }
+                    RoundIconButton(Icons.Outlined.SwapVert, stringResource(R.string.bank_swap_accounts)) {
+                        if (!writes.busy) {
+                            incoming = !incoming
+                            linking = false
+                            balanceChoice = null
+                        }
                     }
                 }
-                if (fx) FieldBox(stringResource(R.string.bank_amount, requireNotNull(other).currency.name), otherAmount,
-                    { otherAmount = it }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                if (fx) {
+                    val otherCurrency = requireNotNull(other).currency
+                    FieldBox(stringResource(R.string.bank_amount, otherCurrency.name), otherAmount,
+                        { edits = edits.edit(otherCurrency, it); linking = false },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                }
             } else {
                 QuickAccounts(s.accounts, accountId, financial.home.balances, type, onAccount = chooseBankAccount)
                 if (type != null) {
@@ -438,13 +467,9 @@ fun BankReviewScreen(id: String, onBack: () -> Unit, vm: BankInboxViewModel = hi
         WriteFeedback(vm.writes, if (action == null) R.string.write_failed else R.string.bank_verify_failed)
         PrimaryButton(stringResource(R.string.bank_save), enabled = canSave && !writes.busy && balanceDecided) {
             val bankAccount = requireNotNull(account)
-            val bankMoney = requireNotNull(movement)
-            val source = if (transfer && incoming) requireNotNull(other) else bankAccount
-            val destination = if (!transfer) null else if (incoming) bankAccount else other
-            val sent = if (transfer && incoming && fx) requireNotNull(otherMoney) else bankMoney
-            val received = if (!fx) null else if (incoming) bankMoney else otherMoney
-            vm.save(id, Transaction(newId(), requireNotNull(type), sent, source.id, destination?.id,
-                if (transfer) null else category?.id, date, "", merchant.trim(), "", TransactionSource.MANUAL, received), bankAccount.id, action)
+            vm.save(id, Transaction(newId(), requireNotNull(type), requireNotNull(review.sent),
+                requireNotNull(review.source).id, review.destination?.id,
+                if (transfer) null else category?.id, date, "", merchant.trim(), "", TransactionSource.MANUAL, review.received), bankAccount.id, action)
         }
         TextButton(onClick = { vm.skip(id) }, enabled = !writes.busy) { Text(stringResource(R.string.bank_skip)) }
     }

@@ -6,6 +6,10 @@
 4. Check the amount and account. Pick a category for expenses and income. For a transfer, choose both accounts and enter the actual amount on each side if currencies differ.
 5. Tap **Save transaction**, **Link existing transaction**, or **Skip**. When both banks report the same transfer, save it from either alert and link the other to the saved transaction.
 
+Yettel account credits open as income. Raiffeisen Moja mBanka Biznis payment approval requests open as suggested expenses. Check the payment went through before saving, or skip a rejected or canceled request.
+
+Switching between expense, income and transfer keeps the amount you entered. For transfers, check **From account** and **To account**. An incoming payment places the bank account on the receiving side. Use the arrows to reverse the accounts. Each currency keeps its own edited amount.
+
 ATM withdrawals are transfers to cash. An incoming payment from your own account can also be changed to a transfer. Kinjar suggests the configured account by bank and currency when the match is unique. For a card that draws from multiple currencies, check which account was actually charged.
 
 Android can hide notification text it classifies as sensitive, even after you grant access. If an alert stays visible in Android but Kinjar receives no readable transaction details, enter the transaction manually.

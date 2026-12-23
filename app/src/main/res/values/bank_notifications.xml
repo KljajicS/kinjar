@@ -15,8 +15,8 @@
     <string name="bank_income">Income</string>
     <string name="bank_transfer">Transfer</string>
     <string name="bank_amount">Amount %1$s</string>
-    <string name="bank_money_out">Money out</string>
-    <string name="bank_money_in">Money in</string>
+    <string name="bank_swap_accounts">Reverse transfer direction</string>
+    <string name="bank_payment_request">The bank is asking you to approve this payment. Check that it went through before saving.</string>
     <string name="bank_from">From account</string>
     <string name="bank_to">To account</string>
     <string name="bank_available">Bank available balance: %1$s</string>
