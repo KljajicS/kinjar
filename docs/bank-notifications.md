@@ -14,6 +14,14 @@ ATM withdrawals are transfers to cash. An incoming payment from your own account
 
 Android can hide notification text it classifies as sensitive, even after you grant access. If an alert stays visible in Android but Kinjar receives no readable transaction details, enter the transaction manually.
 
+## Check notification delivery
+
+Open **Settings → Bank notifications** to check Android access and the service connection separately. If disconnected, tap **Reconnect**. Kinjar also requests reconnection after a disconnect and when the app resumes, limiting automatic requests to once every 30 seconds.
+
+When the service connects or you tap **Check now**, Kinjar checks notifications still visible on this phone. Dismissed notifications cannot be recovered. New bank bindings exclude notifications posted before the bank was enabled. Bindings created before this feature have no recorded start date, so existing visible alerts for those banks are eligible. Checking again ignores the same Android delivery even if you already linked or skipped it.
+
+The dialog shows the latest observed notification time and result for each bank during the current app process. It contains no message text, card numbers or amounts. A filtered result can include authentication messages. If the text was unavailable, check what the bank displays on the phone. If the service is connected but the notification is missing, keep it visible and use **Check now**.
+
 ## Account balances
 
 For Raiffeisen USD card purchases paid from EUR, the review suggests the EUR account and calculates the charge as its saved balance minus the notification's `Stanje`, rounded to cents. The original USD amount remains in the notification. Review earlier transactions first: missing entries also contribute to this difference. A missing, non-positive, or already superseded difference requires manual entry. These charges do not establish a verified bank balance.

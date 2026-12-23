@@ -61,6 +61,7 @@ fun SettingsScreen(onBack: () -> Unit, onProfile: () -> Unit, onCategories: () -
         SettingsRow(stringResource(R.string.rates_title), onRates)
         SettingsRow(stringResource(R.string.fbs_family), onFamily)
         SettingsRow(stringResource(R.string.fbs_backups), onBackup)
+        BankDiagnosticsRow()
         AppCheckRow()
         if (updates.enabled) {
             SettingsRow(
@@ -118,7 +119,7 @@ fun LoadFailedBanner(onRetry: () -> Unit) {
 }
 
 @Composable
-private fun SettingsRow(title: String, onClick: () -> Unit, subtitle: String? = null) {
+internal fun SettingsRow(title: String, onClick: () -> Unit, subtitle: String? = null) {
     val c = LocalColors.current
     OutlinedBox(Modifier.fillMaxWidth(), radius = 14, padding = PaddingValues(horizontal = 14.dp, vertical = 14.dp), onClick = onClick) {
         Row(verticalAlignment = Alignment.CenterVertically) {

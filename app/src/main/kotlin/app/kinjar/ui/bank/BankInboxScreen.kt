@@ -51,7 +51,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.core.app.NotificationManagerCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
@@ -141,7 +140,7 @@ class BankInboxViewModel @Inject constructor(private val repo: BudgetRepository,
 }
 
 @StringRes
-private fun BankApp.label(): Int = when (this) {
+internal fun BankApp.label(): Int = when (this) {
     BankApp.RAIFFEISEN -> R.string.bank_raiffeisen
     BankApp.YETTEL -> R.string.bank_yettel
 }
@@ -191,7 +190,7 @@ fun BankAccountSettings(accountId: String, onInbox: () -> Unit, vm: BankInboxVie
     val financial by vm.reviewData.state.collectAsStateWithLifecycle()
     var clear by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
-    fun hasAccess() = context.packageName in NotificationManagerCompat.getEnabledListenerPackages(context)
+    fun hasAccess() = app.kinjar.data.BankListenerHealth.allowed(context)
     var allowed by remember { mutableStateOf(hasAccess()) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { allowed = hasAccess() }
     val s = state ?: run {

@@ -21,6 +21,51 @@ import org.junit.Test
 
 class BankInboxTest {
     @Test
+    fun `active Yettel card notifications recover once while respecting opt in and skipped alerts`() = runTest {
+        val db = testDb()
+        val store = EventStore(db, "phone", FixedClock(Instant.EPOCH, ZoneOffset.UTC), Projector(db))
+        val inbox = BankInbox(db, store)
+        val bank = BankApp.YETTEL
+        store.append(AccountCreated(Account("card", "Card", Currency.RSD)))
+        val body = "Karticom 0000****0000, iznos: 4,237.46 RSD, 26.11.2026, TEST."
+        fun replay(time: Long) = inbox.capture(bank, "key", time, "Transakcija je izvršena", body, replay = true)
+        assertEquals(BankCapture.DISABLED, replay(1))
+        inbox.bind("card", bank)
+        val start = db.bankInboxQueries.bindings().executeAsOne().enabled_at
+        assertEquals(BankCapture.DISABLED, replay(start - 1))
+        assertEquals(BankCapture.SAVED, replay(start))
+        assertEquals(BankCapture.DUPLICATE, replay(start))
+        val draft = inbox.drafts.first().single()
+        assertEquals(TransactionType.EXPENSE, draft.parsed.direction)
+        assertEquals(Money.of("4237.46", Currency.RSD), draft.parsed.money)
+        inbox.skip(draft.alert.id)
+        assertEquals(BankCapture.DUPLICATE, replay(start))
+        inbox.bind("card", null)
+        assertEquals(BankCapture.DISABLED, replay(start + 1))
+        assertEquals(emptyList<BankDraft>(), inbox.drafts.first())
+        assertEquals(0, db.txQueries.all().executeAsList().size)
+    }
+
+    @Test
+    fun `diagnostics distinguish empty and filtered content without saving either`() {
+        val db = testDb()
+        val inbox = BankInbox(db, EventStore(db, "phone", FixedClock(Instant.EPOCH, ZoneOffset.UTC), Projector(db)))
+        assertEquals(BankCapture.UNREADABLE, inbox.capture(BankApp.YETTEL, "key", 1, "Bank", " "))
+        assertEquals(BankCapture.FILTERED, inbox.capture(BankApp.YETTEL, "key", 2, "OTP", "Iznos: 10,00 RSD"))
+        assertEquals(0, db.bankInboxQueries.pending().executeAsList().size)
+    }
+
+    @Test
+    fun `older scan results cannot overwrite a newer observation for the same bank`() {
+        val latest = BankObservation(3, BankCapture.SAVED)
+        val status = ListenerStatus().record(BankApp.YETTEL, latest)
+            .record(BankApp.YETTEL, BankObservation(1, BankCapture.FILTERED))
+            .record(BankApp.RAIFFEISEN, BankObservation(2, BankCapture.UNREADABLE))
+        assertEquals(latest, status.last[BankApp.YETTEL])
+        assertEquals(BankCapture.UNREADABLE, status.last[BankApp.RAIFFEISEN]?.outcome)
+    }
+
+    @Test
     fun `business payment request and matching Yettel credit can be reviewed as one transfer`() = runTest {
         val db = testDb()
         val clock = FixedClock(Instant.parse("2026-12-21T15:57:00Z"), ZoneOffset.UTC)
@@ -74,7 +119,7 @@ class BankInboxTest {
         fun capture() = inbox.capture(BankApp.RAIFFEISEN, "delivery", 1L, "Bank", "Iznos: 100,00 RSD")
         capture()
         assertEquals(0, db.bankInboxQueries.pending().executeAsList().size)
-        db.bankInboxQueries.bindAccount("account", BankApp.RAIFFEISEN.name)
+        db.bankInboxQueries.bindAccount("account", BankApp.RAIFFEISEN.name, 0L)
         repeat(2) { capture() }
         assertEquals(1, db.bankInboxQueries.pending().executeAsList().size)
         assertEquals(0, db.txQueries.all().executeAsList().size)
