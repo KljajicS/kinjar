@@ -1,6 +1,7 @@
 CREATE TABLE bank_binding (
     account_id TEXT NOT NULL PRIMARY KEY,
-    bank TEXT NOT NULL
+    bank TEXT NOT NULL,
+    enabled_at INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE bank_alert (
@@ -20,14 +21,17 @@ SELECT bank_binding.* FROM bank_binding JOIN account ON account.id = bank_bindin
 WHERE account.archived = 0;
 
 bindAccount:
-INSERT OR REPLACE INTO bank_binding(account_id, bank) VALUES (?, ?);
+INSERT OR REPLACE INTO bank_binding(account_id, bank, enabled_at) VALUES (?, ?, ?);
 
 unbindAccount:
 DELETE FROM bank_binding WHERE account_id = ?;
 
-enabledBank:
-SELECT count(*) FROM bank_binding JOIN account ON account.id = bank_binding.account_id
+enabledSince:
+SELECT min(enabled_at) FROM bank_binding JOIN account ON account.id = bank_binding.account_id
 WHERE bank_binding.bank = ? AND account.archived = 0;
+
+alreadyCaptured:
+SELECT EXISTS(SELECT 1 FROM bank_alert WHERE id = ?);
 
 capture:
 INSERT OR IGNORE INTO bank_alert(id, bank, title, body, received_at) VALUES (?, ?, ?, ?, ?);

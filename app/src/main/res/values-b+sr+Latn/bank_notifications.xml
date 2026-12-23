@@ -15,8 +15,8 @@
     <string name="bank_income">Prihod</string>
     <string name="bank_transfer">Prenos</string>
     <string name="bank_amount">Iznos %1$s</string>
-    <string name="bank_money_out">Odliv</string>
-    <string name="bank_money_in">Priliv</string>
+    <string name="bank_swap_accounts">Obrni smer prenosa</string>
+    <string name="bank_payment_request">Banka traži potvrdu plaćanja. Pre čuvanja proveri da li je plaćanje izvršeno.</string>
     <string name="bank_from">Sa računa</string>
     <string name="bank_to">Na račun</string>
     <string name="bank_available">Raspoloživo u banci: %1$s</string>
@@ -40,4 +40,22 @@
         <item quantity="few">%d obaveštenja banke za pregled</item>
         <item quantity="other">%d obaveštenja banke za pregled</item>
     </plurals>
+    <string name="bank_access_on">Pristup obaveštenjima je dozvoljen</string>
+    <string name="bank_access_off">Pristup obaveštenjima nije dozvoljen</string>
+    <string name="bank_connected">Servis je povezan</string>
+    <string name="bank_disconnected">Servis nije povezan</string>
+    <string name="bank_scanned">Poslednja provera aktivnih obaveštenja %1$s</string>
+    <string name="bank_scan_failed">Provera obaveštenja nije uspela. Pokušaj ponovo.</string>
+    <string name="bank_no_delivery">U ovoj sesiji nema primljenih obaveštenja banke.</string>
+    <string name="bank_last_delivery">%1$s · %2$s\n%3$s</string>
+    <string name="bank_captured">Dodato za pregled</string>
+    <string name="bank_duplicate">Već evidentirano</string>
+    <string name="bank_filtered">Poruka nije prošla filter za transakcije</string>
+    <string name="bank_unreadable">Tekst poruke nije dostupan</string>
+    <string name="bank_disabled">Banka nije bila uključena za ovo obaveštenje</string>
+    <string name="bank_paused">Prijem je pauziran tokom oporavka sinhronizacije ili vraćanja podataka</string>
+    <string name="bank_capture_failed">Obrada obaveštenja nije uspela</string>
+    <string name="bank_check_hint">Izaberi banku u odeljku Računi. Mogu se preuzeti samo obaveštenja koja su još vidljiva na ovom telefonu.</string>
+    <string name="bank_check_now">Proveri sada</string>
+    <string name="bank_reconnect">Poveži ponovo</string>
 </resources>

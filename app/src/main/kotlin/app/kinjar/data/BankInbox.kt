@@ -15,6 +15,8 @@ import kotlinx.coroutines.withContext
 
 data class BankDraft(val alert: Bank_alert, val bank: BankApp, val parsed: BankNotification)
 
+enum class BankCapture { SAVED, DUPLICATE, FILTERED, UNREADABLE, DISABLED, PAUSED, FAILED }
+
 class BankInbox @Inject constructor(private val db: KinjarDb, private val store: EventStore) {
     val bindings = db.bankInboxQueries.bindings().asFlow().mapToList(Dispatchers.IO)
         .map { rows -> rows.associate { it.account_id to BankApp.valueOf(it.bank) } }
@@ -32,7 +34,9 @@ class BankInbox @Inject constructor(private val db: KinjarDb, private val store:
             val account = db.accountQueries.byId(accountId).executeAsOneOrNull()
             require(account != null && account.archived == 0L)
             if (bank == null) db.bankInboxQueries.unbindAccount(accountId)
-            else db.bankInboxQueries.bindAccount(accountId, bank.name)
+            else if (db.bankInboxQueries.bindings().executeAsList().none { it.account_id == accountId && it.bank == bank.name }) {
+                db.bankInboxQueries.bindAccount(accountId, bank.name, System.currentTimeMillis())
+            }
         }
     }
 
@@ -43,19 +47,25 @@ class BankInbox @Inject constructor(private val db: KinjarDb, private val store:
         }
     }
 
-    fun capture(bank: BankApp, deliveryKey: String, receivedAt: Long, title: String, body: String) {
+    fun capture(
+        bank: BankApp, deliveryKey: String, receivedAt: Long, title: String, body: String, replay: Boolean = false,
+    ): BankCapture {
+        if (body.isBlank()) return BankCapture.UNREADABLE
         val safeTitle = title.take(240)
         val safeBody = body.take(4096)
-        if (!BankNotificationParser.shouldCapture(safeTitle, safeBody)) return
-        store.read {
+        if (!BankNotificationParser.shouldCapture(safeTitle, safeBody)) return BankCapture.FILTERED
+        return store.read {
             val session = db.syncSessionQueries.current().executeAsOneOrNull()
-            if (session != null && session.status != "ACTIVE") return@read
-            if (db.restoreJournalQueries.journalInfo().executeAsOneOrNull() != null) return@read
+            if (session != null && session.status != "ACTIVE") return@read BankCapture.PAUSED
+            if (db.restoreJournalQueries.journalInfo().executeAsOneOrNull() != null) return@read BankCapture.PAUSED
             val inbox = db.bankInboxQueries
-            if (inbox.enabledBank(bank.name).executeAsOne() == 0L) return@read
+            val since = inbox.enabledSince(bank.name).executeAsOne().min ?: return@read BankCapture.DISABLED
+            if (replay && receivedAt < since) return@read BankCapture.DISABLED
             val id = MessageDigest.getInstance("SHA-256").digest("${bank.name}\u0000$deliveryKey\u0000$receivedAt".toByteArray())
                 .joinToString("") { "%02x".format(it) }
+            if (inbox.alreadyCaptured(id).executeAsOne()) return@read BankCapture.DUPLICATE
             inbox.capture(id, bank.name, safeTitle, safeBody, receivedAt)
+            BankCapture.SAVED
         }
     }
 }

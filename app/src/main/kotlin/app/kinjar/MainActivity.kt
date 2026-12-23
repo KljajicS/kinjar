@@ -203,6 +203,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        app.kinjar.data.BankListenerHealth.check(this)
         appLock.consumeAutoPrompt()
     }
 
