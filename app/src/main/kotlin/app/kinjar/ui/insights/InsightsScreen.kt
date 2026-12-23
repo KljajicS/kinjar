@@ -69,7 +69,7 @@ import java.time.format.TextStyle
 import java.util.Locale
 
 @Composable
-fun InsightsScreen(onCategories: () -> Unit, vm: InsightsViewModel = hiltViewModel()) {
+fun InsightsScreen(vm: InsightsViewModel = hiltViewModel()) {
     val state by vm.state.collectAsStateWithLifecycle()
     val failed by vm.loadFailed.collectAsStateWithLifecycle()
     val s = state ?: return app.kinjar.ui.theme.LoadingOrError(failed, vm::retryLoad)
@@ -109,14 +109,12 @@ fun InsightsScreen(onCategories: () -> Unit, vm: InsightsViewModel = hiltViewMod
         item { RateNotice(s.rateStatus) }
         if (!s.hasData) {
             item { Text(stringResource(R.string.insights_empty), style = BodyStyle, color = c.muted) }
-        }
-        if (s.hasData) {
+        } else {
             item { SpendingCard(sum, s.categories, s.selected, vm::select) }
             s.selected?.let { slice -> item { DrilldownCard(s, slice, vm::closeCategory) } }
             item { MonthsCard(sum) }
             item { ChangesCard(sum, s.categories) }
         }
-        if (s.hasBudgetSchedule) item { WeeklyBudgetsCard(s, onCategories, vm::previousWeek, vm::nextWeek) }
     }
 }
 
@@ -200,6 +198,8 @@ private fun DrilldownCard(s: InsightsState, slice: Slice, onClose: () -> Unit) {
         CardTitle("${categoryName(slice.categoryId, s.categories)} · ${monthName(s.summary.month, locale)}") {
             IconButton(onClick = onClose) { Icon(Icons.Default.Close, stringResource(R.string.add_close), tint = c.muted) }
         }
+        DetailRow(stringResource(R.string.insights_total_spent), formatAmount(slice.amount, locale = locale), c.text)
+        PartialNote(s.drilldown.any { it.money.currency in s.rateStatus.missing })
         ExpenseRows(s.drilldown, s.categories, s.accountNames)
     }
 }
@@ -215,8 +215,8 @@ private fun MonthsCard(sum: InsightsSummary) {
     val selectedIndex = sum.months.indexOfFirst { it.month == tapped }.takeIf { it >= 0 }
     Card {
         CardTitle(stringResource(R.string.insights_income_vs)) {
-            LegendDot(c.primary, stringResource(R.string.insights_income))
-            LegendDot(c.orange, stringResource(R.string.insights_expenses), Modifier.padding(start = 10.dp))
+            LegendDot(c.green, stringResource(R.string.insights_income))
+            LegendDot(c.red, stringResource(R.string.insights_expenses), Modifier.padding(start = 10.dp))
         }
         BarChart(
             sum.months.mapIndexed { i, m ->
@@ -226,7 +226,7 @@ private fun MonthsCard(sum: InsightsSummary) {
             max, listOf(axisLabel(max), axisLabel(max / 2), "0"),
             selectedIndex, sum.months.lastIndex,
             onSelect = { i -> sum.months[i].month.let { tapped = if (tapped == it) null else it } },
-            incomeColor = c.primary, expenseColor = c.orange,
+            incomeColor = c.green, expenseColor = c.red,
         )
         Text(stringResource(R.string.insights_monthly_totals), style = LabelStyle, color = c.muted)
         selectedIndex?.let { MonthDetail(sum.months[it]) }
@@ -244,7 +244,7 @@ private fun MonthDetail(m: MonthTotals) {
     ) {
         Text("${monthName(m.month, locale)} ${m.month.year}", style = sans(15, FontWeight.SemiBold), color = c.text)
         DetailRow(stringResource(R.string.home_income), formatAmount(m.income, sign = true, locale = locale), c.green)
-        DetailRow(stringResource(R.string.home_spent), formatAmount(m.expenses, locale = locale), c.text)
+        DetailRow(stringResource(R.string.home_spent), formatAmount(m.expenses, locale = locale), c.red)
         DetailRow(stringResource(R.string.home_difference), formatAmount(m.difference, sign = true, locale = locale), if (m.difference.isNegative) c.orange else c.green)
     }
 }

@@ -236,6 +236,7 @@
     <string name="insights_no_spending">No spending this month.</string>
     <string name="insights_month_range">1-%1$d %2$s</string>
     <string name="insights_tap_category">Tap a category to see transactions.</string>
+    <string name="insights_total_spent">Total spent</string>
     <string name="insights_drilldown_empty">No transactions.</string>
     <string name="insights_income_vs">Income vs spending</string>
     <string name="insights_income">Income</string>
