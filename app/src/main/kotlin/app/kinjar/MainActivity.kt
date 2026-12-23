@@ -437,7 +437,7 @@ fun KinjarRoot(root: RootViewModel, updates: UpdateViewModel) {
             }
             composable(Tab.INSIGHTS.route) {
                 TabPage(Tab.INSIGHTS, selectTab) {
-                    InsightsScreen(onCategories = { nav.navigate(Routes.CATEGORIES) })
+                    InsightsScreen()
                 }
             }
             composable(Tab.SCAN.route) {
