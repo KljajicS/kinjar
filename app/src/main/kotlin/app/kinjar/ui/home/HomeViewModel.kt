@@ -24,6 +24,8 @@ import app.kinjar.data.RecentTx
 import app.kinjar.domain.Account
 import app.kinjar.domain.HomeSummary
 import app.kinjar.domain.Money
+import app.kinjar.domain.Rates
+import app.kinjar.domain.outstandingByExpense
 import app.kinjar.ui.RateStatus
 import java.time.LocalDate
 import javax.inject.Inject
@@ -40,6 +42,9 @@ data class HomeState(
     val memberName: String = "",
     val rateStatus: RateStatus = RateStatus(),
     val hasOlder: Boolean = false,
+    val rates: Rates = Rates.EMPTY,
+    val outstanding: Map<String, Money> = emptyMap(),
+    val monthlyOutstanding: List<Money> = emptyList(),
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -61,6 +66,9 @@ class HomeViewModel @Inject constructor(repo: BudgetRepository, clock: Clock, pr
             flow { emit(repo.currentMember()?.id) },
             repo.members,
         ) { financial, (rows, hasOlder), member, members ->
+            val posted = financial.transactions.filter { it.date <= financial.day }
+            val outstanding = outstandingByExpense(posted)
+            val monthStart = financial.day.withDayOfMonth(1)
             HomeState(
                 financial.home,
                 financial.activeAccounts.mapNotNull { a -> financial.home.balances[a.id]?.let { AccountBalance(a, it) } },
@@ -71,6 +79,12 @@ class HomeViewModel @Inject constructor(repo: BudgetRepository, clock: Clock, pr
                 memberName = members.firstOrNull { it.id == member }?.displayName ?: "",
                 rateStatus = RateStatus.from(financial),
                 hasOlder = hasOlder,
+                rates = financial.exchange.rates,
+                outstanding = outstanding,
+                // Only the card is monthly. Older claims stay accessible from Recent and Activity.
+                monthlyOutstanding = posted.mapNotNull { tx ->
+                    if (tx.date >= monthStart) outstanding[tx.id]?.takeUnless { it.isZero } else null
+                },
             )
         }
             .onEach { failure.value = false }

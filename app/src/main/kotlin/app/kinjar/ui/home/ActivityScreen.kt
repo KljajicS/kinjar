@@ -44,6 +44,8 @@ import app.kinjar.R
 import app.kinjar.ui.conflict.ConflictCheckFailed
 import app.kinjar.ui.conflict.TransactionConflictViewModel
 import app.kinjar.domain.Transaction
+import app.kinjar.domain.Money
+import app.kinjar.domain.personalAmount
 import app.kinjar.domain.TransactionType
 import app.kinjar.ui.categoryDisplayName
 import app.kinjar.ui.monthLocale
@@ -60,9 +62,22 @@ import app.kinjar.ui.theme.sans
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
-internal fun matchesActivity(t: Transaction, from: LocalDate?, to: LocalDate?, category: String?, type: String?): Boolean =
+internal const val PENDING_REFUND = "pending_refund"
+internal const val REIMBURSED = "reimbursed"
+internal const val REFUND_PAYMENT = "refund_payment"
+
+internal fun matchesActivity(
+    t: Transaction, from: LocalDate?, to: LocalDate?, category: String?, type: String?, remaining: Money? = null,
+): Boolean =
     (from == null || t.date >= from) && (to == null || t.date <= to) &&
-        (category == null || t.categoryId == category) && (type == null || t.type.name == type)
+        (category == null || t.categoryId == category) && when (type) {
+            null -> true
+            PENDING_REFUND -> remaining?.isZero == false
+            REIMBURSED -> remaining?.isZero == true
+            REFUND_PAYMENT -> t.allocations.isNotEmpty()
+            TransactionType.INCOME.name -> t.type == TransactionType.INCOME && !t.personalAmount.isZero
+            else -> t.type.name == type
+        }
 
 @Composable
 fun ActivityScreen(onBack: () -> Unit, onEdit: (String) -> Unit, vm: HomeViewModel = hiltViewModel(),
@@ -81,8 +96,8 @@ fun ActivityScreen(onBack: () -> Unit, onEdit: (String) -> Unit, vm: HomeViewMod
     val end = to?.let(LocalDate::parse)
     val locale = monthLocale(LocalLocale.current.platformLocale)
     val dateFormat = remember(locale) { DateTimeFormatter.ofPattern("d MMM yyyy", locale) }
-    val rows = remember(s?.recent, held, from, to, category, type) {
-        held.mergeInto(s?.recent.orEmpty()).filter { matchesActivity(it.transaction, start, end, category, type) }
+    val rows = remember(s?.recent, s?.outstanding, held, from, to, category, type) {
+        held.mergeInto(s?.recent.orEmpty()).filter { matchesActivity(it.transaction, start, end, category, type, s?.outstanding?.get(it.transaction.id)) }
     }
     LazyColumn(
         Modifier.fillMaxSize().background(c.bg),
@@ -111,7 +126,11 @@ fun ActivityScreen(onBack: () -> Unit, onEdit: (String) -> Unit, vm: HomeViewMod
                         TransactionType.EXPENSE -> R.string.add_expense
                         TransactionType.TRANSFER -> R.string.add_transfer
                         TransactionType.LOAN_RECEIPT -> R.string.loan_received
-                    }) }
+                    }) } + listOf(
+                        PENDING_REFUND to stringResource(R.string.overview_pending),
+                        REIMBURSED to stringResource(R.string.overview_reimbursed),
+                        REFUND_PAYMENT to stringResource(R.string.overview_payment),
+                    )
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         FilterMenu(stringResource(R.string.loan_category), category, categories, all, Modifier.weight(1f)) { category = it }
                         FilterMenu(stringResource(R.string.activity_type), type, types, all, Modifier.weight(1f)) { type = it }
@@ -132,7 +151,7 @@ fun ActivityScreen(onBack: () -> Unit, onEdit: (String) -> Unit, vm: HomeViewMod
             if (held.failed) item { ConflictCheckFailed(R.string.audit_conflict_list_failed, conflicts::retry) }
             if (rows.isEmpty()) item { Text(stringResource(R.string.activity_empty), style = BodyStyle, color = c.muted) }
             items(rows, key = { it.transaction.id }) {
-                RecentRow(it, s.accountNames, s.currentMemberId, s.today, onEdit, held = it.transaction.id in held.ids)
+                RecentRow(it, s.accountNames, s.currentMemberId, s.today, onEdit, s.outstanding[it.transaction.id], held = it.transaction.id in held.ids)
             }
         }
     }

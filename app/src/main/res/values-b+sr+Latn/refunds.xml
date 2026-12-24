@@ -1,0 +1,20 @@
+<resources>
+    <string name="refund_open">Čekam povraćaj</string>
+    <string name="refund_count">Troškova: %1$d</string>
+    <string name="refund_empty">Nema preostalih povraćaja.</string>
+    <string name="refund_link">Poveži postojeću uplatu</string>
+    <string name="refund_all">Svi</string>
+    <string name="refund_received">Vraćeni iznos</string>
+    <string name="refund_max">Unesi najviše %1$s</string>
+    <string name="refund_reset">Ceo iznos</string>
+    <string name="refund_apply">Primeni</string>
+    <string name="refund_to">Uplaćeno na</string>
+    <string name="refund_new">Unesi novu uplatu</string>
+    <string name="refund_date">Izaberi datum od poslednje označene kupovine do danas.</string>
+    <string name="refund_failed">Čuvanje nije uspelo. Proveri preostali iznos i račun.</string>
+    <string name="refund_confirm_link">Potvrdi povezivanje</string>
+    <string name="refund_confirm">Potvrdi povraćaj</string>
+    <string name="refund_order">Izaberi kupovine. Prvo se pokrivaju najstarije.</string>
+    <string name="refund_applied">Pokriva: %1$s</string>
+    <string name="refund_purchase_date">Datum troška ne može biti posle prve uplate povraćaja.</string>
+</resources>

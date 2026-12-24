@@ -39,7 +39,7 @@ object WeeklyBudgetCalculator {
 
     fun progress(today: LocalDate, week: LocalDate, schedule: List<WeeklyBudget>, transactions: List<Transaction>, rates: Rates): List<WeeklyBudgetProgress> {
         val start = weekStart(week)
-        val expenses = transactions.filter { it.type == TransactionType.EXPENSE && it.date in start..start.plusDays(6) && it.date <= today }
+        val expenses = transactions.filter { it.date <= today }.personalTransactions().filter { it.type == TransactionType.EXPENSE && it.date in start..start.plusDays(6) }
             .groupBy { it.categoryId }
         return active(schedule, start).map { budget ->
             val categoryExpenses = expenses[budget.categoryId].orEmpty()

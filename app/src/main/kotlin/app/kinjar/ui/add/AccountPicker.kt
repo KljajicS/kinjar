@@ -89,7 +89,9 @@ internal fun QuickAccounts(
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(label, style = sans(12), color = c.muted, modifier = Modifier.weight(1f))
-            TextButton(onClick = { open = true }) { Text(stringResource(R.string.account_all, available.size)) }
+            TextButton(onClick = { open = true }, modifier = Modifier.height(36.dp), contentPadding = PaddingValues(horizontal = 4.dp)) {
+                Text(stringResource(R.string.account_all, available.size))
+            }
         }
         if (favorites.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             favorites.forEach { account ->

@@ -105,6 +105,31 @@ class TransactionConflictTest {
         assertTrue(db.syncConflictQueries.all().executeAsList().isEmpty())
     }
 
+    @Test fun `competing repayments show different amounts on the same expense before choosing`() = runTest {
+        val expense = tx("1200").copy(reimbursement = Reimbursement("Firma", Money.of("1200", Currency.RSD)))
+        enrolled(TransactionEdited(expense))
+        fun refund(device: String, amount: String): SyncOperation {
+            val paid = Money.of(amount, Currency.RSD)
+            val payment = tx(amount, "refund-$device").copy(type = TransactionType.INCOME, allocations = mapOf("t" to paid))
+            return SyncOperation(
+                familyId = "family", datasetId = "dataset", authorUid = "uid-$device", installId = device,
+                sequence = 1, parents = emptySet(), resources = mapOf(
+                    "transaction:t" to ResourceAccess.WRITE, "transaction:${payment.id}" to ResourceAccess.WRITE,
+                    "account:a" to ResourceAccess.READ),
+                events = listOf(OperationEvent("$device-1", device, 1, clock.now().toEpochMilli() + 1, TransactionAdded(payment))),
+            )
+        }
+        receive(refund("one", "600"), refund("two", "900"))
+        val review = requireNotNull(conflicts.review("t").first())
+        assertTrue(review.versions.all { it.transaction == expense })
+        assertEquals(listOf("600.00", "900.00"), review.versions.map {
+            it.payments.single().allocations.getValue("t").amount.toPlainString()
+        })
+        conflicts.keep(review.versions.last().operationId)
+        assertEquals(Money.of("900", Currency.RSD), repo.transaction("refund-two")?.money)
+        assertNull(repo.transaction("refund-one"))
+    }
+
     @Test fun `linked loan payment and expense are kept or rejected together`() = runTest {
         enrolled(LoanCreated(Loan("loan", "Loan", Money.of("100", Currency.RSD), date)))
         fun payment(device: String): SyncOperation {

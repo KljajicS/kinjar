@@ -1,0 +1,28 @@
+<resources>
+    <string name="entry_erase">Obriši poslednju cifru</string>
+    <string name="entry_all">Sve  ›</string>
+    <string name="entry_categories">Sve kategorije</string>
+    <string name="entry_refund">Vraća mi…</string>
+    <string name="entry_invalid">Unesi iznos veći od nule, najviše do iznosa kupovine.</string>
+    <string name="entry_who">Ko ti vraća novac?</string>
+    <string name="entry_new">Dodaj</string>
+    <string name="entry_name">Osoba ili firma</string>
+    <string name="entry_paid">Plaćeno · %1$s %2$s</string>
+    <string name="entry_how_much">Koliko vraća?</string>
+    <string name="entry_full">Ceo iznos</string>
+    <string name="entry_mine">Moj deo · %1$s %2$s</string>
+    <string name="entry_confirm">Potvrdi</string>
+    <string name="entry_remove">Ukloni povraćaj</string>
+    <string name="entry_locked">Prvo odveži uplate da promeniš povraćaj ili izbrišeš trošak.</string>
+    <string name="entry_repaid">Vraćeno</string>
+    <string name="entry_pending">Čekam još %1$s %2$s  ›</string>
+    <string name="entry_unlink">Odveži sve povraćaje</string>
+    <string name="entry_relink">Zadrži veze sa troškovima</string>
+    <string name="entry_unlink_notice">Kad sačuvaš, cela uplata će se računati kao prihod, a povezani troškovi će ponovo čekati povraćaj.</string>
+    <string name="entry_project_conflict">Povraćaj je već evidentiran u projektu. Prvo ukloni vezu sa projektom.</string>
+    <string name="overview_refunds">Povraćaji</string>
+    <string name="entry_manage">Uredi</string>
+    <string name="entry_done">Gotovo</string>
+    <string name="entry_hide">Ukloni</string>
+    <string name="entry_hide_hint">Uklanja samo predlog na ovom uređaju. Troškovi i povraćaji ostaju sačuvani.</string>
+</resources>

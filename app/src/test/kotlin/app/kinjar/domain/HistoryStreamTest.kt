@@ -36,9 +36,9 @@ class HistoryStreamTest {
     @Test fun `latest version differs from version 2 only in its header and keeps the version 2 digest`() {
         val (v2, v2Summary) = encode(version = 2)
         val (v3, v3Summary) = encode()
-        assertEquals(12, HistoryStream.VERSION)
+        assertEquals(13, HistoryStream.VERSION)
         assertTrue(v2.toString(Charsets.UTF_8).startsWith("{\"version\":2}\n"))
-        assertEquals(v2.toString(Charsets.UTF_8).replaceFirst("{\"version\":2}", "{\"version\":12}"), v3.toString(Charsets.UTF_8))
+        assertEquals(v2.toString(Charsets.UTF_8).replaceFirst("{\"version\":2}", "{\"version\":13}"), v3.toString(Charsets.UTF_8))
         assertEquals(v2Summary.copy(bytes = v2Summary.bytes + 1), v3Summary)
         assertEquals(records, read(v3))
         assertThrows(IllegalArgumentException::class.java) { encode(version = 1) }

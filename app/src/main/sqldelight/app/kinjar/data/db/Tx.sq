@@ -13,17 +13,19 @@ CREATE TABLE tx (
     source TEXT NOT NULL,
     edited_at INTEGER NOT NULL,
     received_amount TEXT,
-    received_currency TEXT
+    received_currency TEXT,
+    reimbursement TEXT,
+    allocations TEXT
 );
 
 CREATE INDEX tx_date ON tx(date DESC);
 
 insertIgnore:
-INSERT OR IGNORE INTO tx(id, type, amount, currency, account_id, to_account_id, category_id, date, note, merchant, paid_by, source, edited_at, received_amount, received_currency)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+INSERT OR IGNORE INTO tx(id, type, amount, currency, account_id, to_account_id, category_id, date, note, merchant, paid_by, source, edited_at, received_amount, received_currency, reimbursement, allocations)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 update:
-UPDATE tx SET type = ?, amount = ?, currency = ?, account_id = ?, to_account_id = ?, category_id = ?, date = ?, note = ?, merchant = ?, paid_by = ?, source = ?, edited_at = ?, received_amount = ?, received_currency = ?
+UPDATE tx SET type = ?, amount = ?, currency = ?, account_id = ?, to_account_id = ?, category_id = ?, date = ?, note = ?, merchant = ?, paid_by = ?, source = ?, edited_at = ?, received_amount = ?, received_currency = ?, reimbursement = ?, allocations = ?
 WHERE id = ?;
 
 delete:
@@ -48,3 +50,6 @@ SELECT * FROM tx WHERE id = ?;
 
 deleteAll:
 DELETE FROM tx;
+
+reimbursementRows:
+SELECT * FROM tx WHERE reimbursement IS NOT NULL OR allocations IS NOT NULL;

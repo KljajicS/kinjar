@@ -22,10 +22,16 @@ data class TransactionVersion(
     val madeAt: Instant,
     val transaction: Transaction?,
     val keepable: Boolean,
+    val payments: List<Transaction> = emptyList(),
 )
 
 /** [current] is the value every phone shows until a version is chosen. */
-data class TransactionReview(val transactionId: String, val current: Transaction?, val versions: List<TransactionVersion>)
+data class TransactionReview(
+    val transactionId: String,
+    val current: Transaction?,
+    val versions: List<TransactionVersion>,
+    val linked: Map<String, Transaction> = emptyMap(),
+)
 
 /** [unsaved] are held transactions that do not exist yet, shown with their earliest held value. */
 data class HeldTransactions(val ids: Set<String> = emptySet(), val unsaved: List<Transaction> = emptyList())
@@ -51,10 +57,16 @@ class TransactionConflicts @Inject constructor(private val db: KinjarDb, private
             val members = db.memberQueries.all().executeAsList()
             fun author(op: SyncOperation) = (members.firstOrNull { op.authorUid == session?.uid && it.id == session?.member_id }
                 ?: members.firstOrNull { it.device_id == op.authorUid } ?: members.firstOrNull { it.device_id == op.installId })?.display_name
-            TransactionReview(transactionId, current, pending.versions(transactionId, current).map { v ->
+            val versions = pending.versions(transactionId, current)
+            val linked = if (current?.reimbursement != null || current?.allocations?.isNotEmpty() == true ||
+                versions.any { it.transaction?.reimbursement != null || it.transaction?.allocations?.isNotEmpty() == true }) {
+                db.txQueries.reimbursementRows().executeAsList().associate { it.id to it.toDomain() }
+            } else emptyMap()
+            TransactionReview(transactionId, current, versions.map { v ->
                 TransactionVersion(v.operation.id, author(v.operation), v.operation.installId == session?.install_id,
-                    Instant.ofEpochMilli(v.operation.events.first().occurredAt), v.transaction, v.keepable)
-            })
+                    Instant.ofEpochMilli(v.operation.events.first().occurredAt), v.transaction, v.keepable,
+                    if (v.transaction?.reimbursement == null) emptyList() else pending.paymentsAfter(v.operation.id, transactionId, linked))
+            }, linked)
         }
     }.flowOn(Dispatchers.IO)
 

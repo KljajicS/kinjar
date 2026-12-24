@@ -1,0 +1,20 @@
+<resources>
+    <string name="refund_open">Pending reimbursements</string>
+    <string name="refund_count">Expenses: %1$d</string>
+    <string name="refund_empty">No outstanding reimbursements.</string>
+    <string name="refund_link">Link an existing deposit</string>
+    <string name="refund_all">All</string>
+    <string name="refund_received">Received amount</string>
+    <string name="refund_max">Enter up to %1$s</string>
+    <string name="refund_reset">Full amount</string>
+    <string name="refund_apply">Apply</string>
+    <string name="refund_to">Received into</string>
+    <string name="refund_new">Enter a new deposit instead</string>
+    <string name="refund_date">Choose a date from the last selected purchase through today.</string>
+    <string name="refund_failed">Could not save. Check the outstanding balance and account.</string>
+    <string name="refund_confirm_link">Confirm link</string>
+    <string name="refund_confirm">Confirm reimbursement</string>
+    <string name="refund_order">Select purchases. The oldest are paid first.</string>
+    <string name="refund_applied">Applied: %1$s</string>
+    <string name="refund_purchase_date">The purchase cannot be dated after the first repayment.</string>
+</resources>

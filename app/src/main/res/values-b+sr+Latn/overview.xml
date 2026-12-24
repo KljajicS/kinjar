@@ -1,0 +1,12 @@
+<resources>
+    <string name="overview_difference">Ušteda</string>
+    <string name="overview_expenses">Rashodi</string>
+    <string name="overview_balance">Ukupno stanje</string>
+    <string name="overview_accounts">Po valutama</string>
+    <string name="overview_refund">Povraćaj</string>
+    <string name="overview_pending">Čekam povraćaj</string>
+    <string name="overview_reimbursed">Vraćeno</string>
+    <string name="overview_partial">Preostalo %1$s</string>
+    <string name="overview_payment">Primljen povraćaj</string>
+    <string name="overview_expected">Za povraćaj</string>
+</resources>

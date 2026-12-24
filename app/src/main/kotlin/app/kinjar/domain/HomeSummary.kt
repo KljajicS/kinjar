@@ -66,7 +66,7 @@ object HomeCalculator {
 
         var partial = false
         val month = YearMonth.from(today)
-        val thisMonth = posted.filter { YearMonth.from(it.date) == month }
+        val thisMonth = posted.personalTransactions().filter { YearMonth.from(it.date) == month }
         fun sum(type: TransactionType) = thisMonth.filter { it.type == type }.fold(Money.zero(Currency.RSD)) { acc, t ->
             acc + (rates.convert(t.money) ?: Money.zero(Currency.RSD).also { partial = true })
         }
