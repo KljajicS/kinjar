@@ -34,7 +34,8 @@ import app.kinjar.ui.theme.LocalColors
 import app.kinjar.ui.theme.sans
 
 internal fun matchingAccounts(accounts: List<Account>, query: String) = accounts.filter {
-    !it.archived && (it.name.contains(query.trim(), ignoreCase = true) || it.currency.name.contains(query.trim(), ignoreCase = true))
+    !it.archived && (it.name.contains(query.trim(), ignoreCase = true) || it.currency.name.contains(query.trim(), ignoreCase = true) ||
+        (it.currency == app.kinjar.domain.Currency.EUR && query.trim() == "€"))
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

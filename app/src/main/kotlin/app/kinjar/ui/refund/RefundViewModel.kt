@@ -7,6 +7,7 @@ import app.kinjar.data.ProjectRepository
 import app.kinjar.data.FinancialSnapshot
 import app.kinjar.domain.Currency
 import app.kinjar.domain.Money
+import app.kinjar.domain.Rates
 import app.kinjar.domain.Transaction
 import app.kinjar.domain.TransactionSource
 import app.kinjar.domain.TransactionType
@@ -74,12 +75,26 @@ internal fun refundGroups(rows: List<Transaction>, day: LocalDate): List<RefundG
         .map { (key, claims) -> RefundGroup(requireNotNull(claims.first().expense.reimbursement).payer, key.second, claims) }
 }
 
+internal data class PayerRefund(val groups: List<RefundGroup>, val totals: PendingTotals) {
+    val payer = groups.first().payer
+    val count = groups.sumOf { it.claims.size }
+}
+
+internal fun refundsByPayer(groups: List<RefundGroup>, rates: Rates): List<PayerRefund> =
+    groups.groupBy { it.payer.lowercase() }.values.map { byCurrency ->
+        val ordered = byCurrency.sortedBy { it.currency != Currency.EUR }
+        PayerRefund(ordered, pendingTotals(ordered.map { it.total }, rates))
+    }
+
 internal data class RefundData(
     val snapshot: FinancialSnapshot,
     val names: Map<String, String>,
     val groups: List<RefundGroup>,
     val linkedTransactions: Set<String>,
-)
+) {
+    val payers = refundsByPayer(groups, snapshot.exchange.rates)
+}
+
 internal enum class RefundWrite { READY, SAVING, FAILED, DONE }
 
 @HiltViewModel

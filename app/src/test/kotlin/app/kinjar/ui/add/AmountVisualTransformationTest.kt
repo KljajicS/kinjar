@@ -40,6 +40,7 @@ class AmountVisualTransformationTest {
             app.kinjar.domain.Account("b", "Cash", app.kinjar.domain.Currency.RSD),
             app.kinjar.domain.Account("c", "Retired card", app.kinjar.domain.Currency.EUR, archived = true))
         assertEquals(listOf("a"), matchingAccounts(accounts, " EUR ").map { it.id })
+        assertEquals(listOf("a"), matchingAccounts(accounts, "€").map { it.id })
         assertEquals(listOf("a"), matchingAccounts(accounts, "CARD").map { it.id })
         assertEquals(2, matchingAccounts(accounts, "").size)
     }
