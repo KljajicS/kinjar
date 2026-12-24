@@ -222,6 +222,7 @@ internal class SyncedHistory(private val db: KinjarDb, private val projector: Pr
         }
         fun transaction(tx: Transaction) {
             requireAccess("transaction:${tx.id}")
+            tx.allocations.keys.forEach { requireAccess("transaction:$it") }
             requireAccess("account:${tx.accountId}", false)
             tx.toAccountId?.let { requireAccess("account:$it", false) }
             tx.categoryId?.let { requireAccess("category:$it", false) }

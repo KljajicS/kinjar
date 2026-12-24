@@ -1,0 +1,12 @@
+<resources>
+    <string name="overview_difference">Savings</string>
+    <string name="overview_expenses">Expenses</string>
+    <string name="overview_balance">Total balance</string>
+    <string name="overview_accounts">By currency</string>
+    <string name="overview_refund">Refund</string>
+    <string name="overview_pending">Awaiting repayment</string>
+    <string name="overview_reimbursed">Reimbursed</string>
+    <string name="overview_partial">%1$s left</string>
+    <string name="overview_payment">Repayment received</string>
+    <string name="overview_expected">Reimbursable</string>
+</resources>

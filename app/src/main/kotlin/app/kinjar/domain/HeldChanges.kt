@@ -35,6 +35,22 @@ class HeldChanges(operations: Collection<SyncOperation>, private val reasons: Ma
             .map { op -> ConflictVersion(op, lineage(op.id).fold(current) { tx, next -> tx.after(next, transactionId) }, keepable(op.id)) }
     }
 
+    /** Include dependent payment edits and removals when comparing versions of their expense. */
+    internal fun paymentsAfter(operationId: String, expenseId: String, current: Map<String, Transaction>): List<Transaction> {
+        val payments = current.filterValues { expenseId in it.allocations }.toMutableMap()
+        lineage(operationId).forEach { op ->
+            op.events.forEach { entry ->
+                when (val event = entry.event) {
+                    is TransactionAdded -> payments.putIfAbsent(event.transaction.id, event.transaction)
+                    is TransactionEdited -> payments[event.transaction.id] = event.transaction
+                    is TransactionDeleted -> payments.remove(event.transactionId)
+                    else -> Unit
+                }
+            }
+        }
+        return payments.values.filter { expenseId in it.allocations }
+    }
+
     private fun heldAncestors(id: String): Set<String> {
         val found = mutableSetOf<String>()
         val pending = ArrayDeque(held[id]?.parents.orEmpty())

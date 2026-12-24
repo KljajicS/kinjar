@@ -135,12 +135,14 @@ class Projector(private val db: KinjarDb) {
                 db.txQueries.insertIgnore(
                     id, type.name, money.amount.toPlainString(), money.currency.name, accountId, toAccountId, categoryId,
                     date.toString(), note, merchant, paidBy, source.name, at, received?.amount?.toPlainString(), received?.currency?.name,
+                    reimbursement?.let { EventJson.encodeToString(it) }, allocations.takeIf { it.isNotEmpty() }?.let { EventJson.encodeToString(it) },
                 )
             }
             is TransactionEdited -> with(e.transaction) {
                 db.txQueries.update(
                     type.name, money.amount.toPlainString(), money.currency.name, accountId, toAccountId, categoryId,
-                    date.toString(), note, merchant, paidBy, source.name, at, received?.amount?.toPlainString(), received?.currency?.name, id,
+                    date.toString(), note, merchant, paidBy, source.name, at, received?.amount?.toPlainString(), received?.currency?.name,
+                    reimbursement?.let { EventJson.encodeToString(it) }, allocations.takeIf { it.isNotEmpty() }?.let { EventJson.encodeToString(it) }, id,
                 )
             }
             is TransactionDeleted -> {

@@ -26,6 +26,7 @@ import app.kinjar.domain.Account
 import app.kinjar.domain.AccountKind
 import app.kinjar.domain.Currency
 import app.kinjar.domain.Money
+import app.kinjar.domain.Reimbursement
 import app.kinjar.domain.Transaction
 import app.kinjar.domain.TransactionSource
 import app.kinjar.domain.TransactionType
@@ -63,5 +64,54 @@ class HomeViewModelTest {
         assertEquals("Old", s.accountNames["old"])
         assertEquals("Cinema", s.recent.first().transaction.merchant)
         assertEquals(m, s.currentMemberId)
+    }
+
+    @Test
+    fun `home includes older claims and ignores repayments dated after today`() = runTest(dispatcher) {
+        repo.setUp("S", listOf(Account("cash", "Cash", Currency.RSD)))
+        val member = repo.currentMember()!!.id
+        val full = Money.of("500", Currency.RSD)
+        val expense = Transaction("claim", TransactionType.EXPENSE, full, "cash", null, "cat-fun",
+            LocalDate.of(2026, 9, 30), "", "Office", member, TransactionSource.MANUAL,
+            reimbursement = Reimbursement("Firma", full))
+        repo.add(expense)
+        val payment = Transaction("payment", TransactionType.INCOME, Money.of("200", Currency.RSD), "cash",
+            null, null, LocalDate.of(2026, 10, 1), "", "Firma", member, TransactionSource.MANUAL,
+            allocations = mapOf(expense.id to Money.of("200", Currency.RSD)))
+        repo.add(payment)
+        // A payment already recorded on another day can appear future-dated after a clock change.
+        val now = clock.instant
+        clock.instant = now.plusSeconds(86400)
+        repo.add(payment.copy(id = "future", date = clock.today()))
+        clock.instant = now
+        repeat(5) { repo.add(expense.copy(id = "other$it", date = LocalDate.of(2026, 10, 2), reimbursement = null)) }
+        val vm = HomeViewModel(repo, clock).also { models += it }
+        val state = vm.state.filterNotNull().first()
+        assertEquals(false, state.recent.any { it.transaction.id == expense.id })
+        assertEquals(mapOf("claim" to Money.of("300", Currency.RSD)), state.outstanding)
+        assertEquals(emptyList<Money>(), state.monthlyOutstanding)
+        assertEquals(Money.zero(Currency.RSD), state.summary.income)
+        assertEquals(Money.of("-2500", Currency.RSD), state.summary.difference)
+        assertEquals(Money.of("-2800", Currency.RSD), state.summary.savingsRsd)
+    }
+
+    @Test
+    fun `card includes only the unpaid share of purchases this month`() = runTest(dispatcher) {
+        repo.setUp("S", listOf(Account("cash", "Cash", Currency.RSD)))
+        val member = repo.currentMember()!!.id
+        val full = Money.of("500", Currency.RSD)
+        val current = Transaction("current", TransactionType.EXPENSE, full, "cash", null, "cat-fun",
+            LocalDate.of(2026, 10, 1), "", "Office", member, TransactionSource.MANUAL,
+            reimbursement = Reimbursement("Firma", full))
+        repo.add(current.copy(id = "old", date = current.date.minusDays(1)))
+        repo.add(current)
+        val part = Money.of("200", Currency.RSD)
+        repo.add(Transaction("paid", TransactionType.INCOME, part, "cash", null, null, current.date, "", "Firma",
+            member, TransactionSource.MANUAL, allocations = mapOf(current.id to part)))
+        val vm = HomeViewModel(repo, clock).also { models += it }
+        val state = vm.state.filterNotNull().first()
+        assertEquals(listOf(full - part), state.monthlyOutstanding)
+        assertEquals(mapOf("old" to full, "current" to full - part), state.outstanding)
+        assertEquals(full - part, state.summary.spent)
     }
 }

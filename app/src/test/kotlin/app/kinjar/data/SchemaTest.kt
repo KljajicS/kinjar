@@ -4,6 +4,26 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class SchemaTest {
+    @Test fun `upgrading from 0_7_6 preserves expenses without creating a reimbursement`() {
+        val driver = app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver(app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver.IN_MEMORY)
+        try {
+            driver.execute(null, """CREATE TABLE tx (
+                id TEXT PRIMARY KEY, type TEXT, amount TEXT, currency TEXT, account_id TEXT, to_account_id TEXT,
+                category_id TEXT, date TEXT, note TEXT, merchant TEXT, paid_by TEXT, source TEXT, edited_at INTEGER,
+                received_amount TEXT, received_currency TEXT)""", 0)
+            driver.execute(null, """INSERT INTO tx VALUES ('old','EXPENSE','4800.00','RSD','cash',NULL,
+                'food','2026-12-01','','Shop','member','MANUAL',1,NULL,NULL)""", 0)
+            app.kinjar.data.db.KinjarDb.Schema.migrate(driver, 22, 23)
+            val row = app.kinjar.data.db.KinjarDb(driver).txQueries.byId("old").executeAsOne()
+            assertEquals("4800.00", row.amount)
+            assertEquals("Shop", row.merchant)
+            assertEquals(null, row.reimbursement)
+            assertEquals(null, row.allocations)
+        } finally {
+            driver.close()
+        }
+    }
+
     @Test fun `notification recovery migration preserves existing bank opt in`() {
         val driver = app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver(app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver.IN_MEMORY)
         try {

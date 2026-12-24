@@ -2,6 +2,11 @@ package app.kinjar.ui.add
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -116,10 +121,11 @@ fun AddScreen(onClose: () -> Unit, vm: AddViewModel = hiltViewModel(), conflicts
         s.editing != null && !s.loading && !s.loadFailed && !editing -> TransactionDetails(s, onClose, onEdit = { editing = true })
         else -> AddContent(s, { if (editing) editing = false else onClose() }, vm::setType, vm::setAmount, vm::setCategory, vm::setAccount,
             vm::setToAccount, vm::setDate, vm::setMerchant, vm::skip, vm::save, vm::delete, vm::retryLoad, vm::reload,
-            vm::setReceived, vm::useSuggestedReceived, onScan)
+            vm::setReceived, vm::useSuggestedReceived, onScan, vm::setRefund, vm::toggleUnlink)
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AddContent(
     s: AddState, onClose: () -> Unit, onType: (TransactionType) -> Unit, onAmount: (String) -> Unit,
@@ -128,18 +134,24 @@ fun AddContent(
     onDelete: () -> Unit = {}, onRetry: () -> Unit = {}, onReload: () -> Unit = {},
     onReceived: (String) -> Unit = {}, onUseSuggested: () -> Unit = {},
     onScan: (() -> Unit)? = null,
+    onRefund: (String?, String?) -> Unit, onUnlink: () -> Unit = {},
 ) {
     val c = LocalColors.current
     val locale = LocalLocale.current.platformLocale
     val separator = DecimalFormatSymbols(locale).decimalSeparator
     val readOnly = s.missing || s.loanLocked || s.loading || s.loadFailed
+    val expense = s.type == TransactionType.EXPENSE
+    var showPad by rememberSaveable(expense, s.scanned) { mutableStateOf(s.editing == null && !s.scanned && s.bill == null) }
+    val pad = expense && !readOnly && showPad && !WindowInsets.isImeVisible
+    val shortScreen = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 480
+    BackHandler(enabled = pad) { showPad = false }
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
     var focusedAmount by rememberSaveable { mutableStateOf(false) }
     val keyboard = LocalSoftwareKeyboardController.current
 
     Column(
-        Modifier.fillMaxSize().background(c.bg).imePadding().padding(start = 20.dp, top = 20.dp, end = 20.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        Modifier.fillMaxSize().background(c.bg).imePadding().padding(start = 20.dp, top = if (expense) 12.dp else 20.dp, end = 20.dp, bottom = if (expense) 12.dp else 24.dp),
+        verticalArrangement = Arrangement.spacedBy(if (expense) 6.dp else 14.dp),
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
             RoundIconButton(Icons.Default.Close, stringResource(R.string.add_close), { if (!s.saving) onClose() })
@@ -157,7 +169,7 @@ fun AddContent(
             }
         }
 
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(if (expense) 6.dp else 14.dp)) {
             if (s.loadFailed) {
                 Text(stringResource(R.string.audit_finance_load_failed), style = sans(13), color = c.orange)
                 TextButton(onClick = onRetry) { Text(stringResource(R.string.audit_finance_retry)) }
@@ -167,11 +179,19 @@ fun AddContent(
                 s.loadFailed -> Unit
                 s.missing -> Text(stringResource(R.string.audit_finance_missing), style = sans(15), color = c.orange)
                 s.loanLocked -> Text(stringResource(R.string.audit_finance_loan_locked), style = sans(15), color = c.orange)
-                else -> Fields(s, locale, separator, onAmount, onCategory, onAccount, onToAccount, onDate, onMerchant, onSkip, onReceived, onUseSuggested,
+                else -> Fields(s, locale, separator, onAmount, onCategory, onAccount, onToAccount, onDate, onMerchant, onSkip, onReceived = onReceived, onUseSuggested = onUseSuggested,
+                    onRefund = onRefund, onPad = { showPad = it },
                     autoFocus = !focusedAmount && s.editing == null && !s.scanned, onFocused = { focusedAmount = true }) {
                     confirmDelete = true
                 }
             }
+            if (!s.editing?.allocations.isNullOrEmpty() && !readOnly) {
+                TextButton(onClick = onUnlink) {
+                    Text(stringResource(if (s.unlink) R.string.entry_relink else R.string.entry_unlink), color = c.primary)
+                }
+                if (s.unlink) Text(stringResource(R.string.entry_unlink_notice), color = c.orange, style = sans(13))
+            }
+            if (pad && shortScreen) ExpensePad(s.amount, onAmount)
             if (s.stale && !s.loading) TextButton(onClick = onReload) { Text(stringResource(R.string.audit_edit_reload), color = c.primary) }
         }
 
@@ -183,6 +203,7 @@ fun AddContent(
                 s.type == TransactionType.INCOME -> stringResource(R.string.add_save_income_into, account.name)
                 else -> stringResource(R.string.add_save_expense_from, account.name)
             }
+            if (pad && !shortScreen) ExpensePad(s.amount, onAmount)
             PrimaryButton(saveLabel, enabled = s.canSave, onClick = onSave)
         }
     }
@@ -198,10 +219,25 @@ private fun Fields(
     s: AddState, locale: Locale, separator: Char, onAmount: (String) -> Unit,
     onCategory: (String?) -> Unit, onAccount: (String) -> Unit, onToAccount: (String) -> Unit,
     onDate: (LocalDate) -> Unit, onMerchant: (String) -> Unit, onSkip: () -> Unit,
+    onRefund: (String?, String?) -> Unit, onPad: (Boolean) -> Unit,
     onReceived: (String) -> Unit, onUseSuggested: () -> Unit, autoFocus: Boolean, onFocused: () -> Unit, onDelete: () -> Unit,
 ) {
     val c = LocalColors.current
-    TransactionAmountField(s.amount.text, s.currency.name, onAmount, autoFocus, onFocused)
+    val expense = s.type == TransactionType.EXPENSE
+    val focus = LocalFocusManager.current
+    if (expense) {
+        val raw = s.amount.text
+        val transformed = AmountVisualTransformation(locale).filter(androidx.compose.ui.text.AnnotatedString(raw))
+        val display = if (raw.isEmpty()) "0${separator}00" else transformed.text.text.take(transformed.offsetMapping.originalToTransformed(raw.length))
+        val amountLabel = stringResource(R.string.recurring_amount)
+        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).semantics { contentDescription = amountLabel }
+            .clickable { focus.clearFocus(); onPad(true) }, verticalAlignment = Alignment.CenterVertically) {
+            Text(display, modifier = Modifier.weight(1f), textAlign = TextAlign.End,
+                style = mono(when { display.length > 12 -> 24; display.length > 8 -> 32; else -> 48 }, FontWeight.SemiBold, (-0.03).em),
+                color = if (raw.isEmpty()) c.muted else c.text)
+            Text(s.currency.name, style = sans(18, FontWeight.Medium), color = c.muted, modifier = Modifier.padding(start = 8.dp))
+        }
+    } else TransactionAmountField(s.amount.text, s.currency.name, onAmount, autoFocus, onFocused)
 
     Column(Modifier.fillMaxWidth()) {
         if (s.type == TransactionType.TRANSFER) {
@@ -214,14 +250,18 @@ private fun Fields(
             QuickAccounts(s, onAccount)
         }
     }
-    if (s.type.categoryKind != null) {
+    if (expense) {
+        Column { ExpenseCategories(s, onCategory) }
+        ExpenseOptions(s, onDate, onRefund)
+    } else if (s.type.categoryKind != null) {
         androidx.compose.material3.HorizontalDivider(Modifier.padding(top = 4.dp), color = c.border)
         if (s.editing == null) Text(stringResource(R.string.scan_category), style = sans(12), color = c.muted)
         if (s.editing != null) CategoryBox(s.pickableCategories, s.allCategories, s.categoryId, onCategory)
         else CategoryGrid(s.pickableCategories, s.categoryId, onCategory)
     }
-    DateBox(s.date, onDate, Modifier.fillMaxWidth(), enabled = s.bill == null)
-    if (s.billInFuture) Text(stringResource(R.string.audit_finance_bill_future), style = sans(13), color = c.orange)
+    if (!expense) DateBox(s.date, onDate, Modifier.fillMaxWidth(), enabled = s.bill == null)
+    if (s.invalidRefundDate) Text(stringResource(if (s.hasRepayments) R.string.refund_purchase_date else R.string.refund_date), style = sans(13), color = c.orange)
+    else if (s.billInFuture) Text(stringResource(R.string.audit_finance_bill_future), style = sans(13), color = c.orange)
     else if (s.date > s.today) Text(stringResource(R.string.audit_finance_future_date), style = sans(13), color = c.muted)
     s.error?.let { Text(stringResource(it), style = sans(13), color = c.orange) }
     s.saveError?.let { Text(stringResource(it), style = sans(13), color = c.orange) }
@@ -235,7 +275,17 @@ private fun Fields(
         Text(stringResource(R.string.scan_category_changed), style = sans(13), color = c.orange)
     }
 
-    FieldBox(stringResource(R.string.add_merchant), s.merchant, onMerchant)
+    var showMerchant by rememberSaveable { mutableStateOf(false) }
+    if (expense && s.merchant.isEmpty() && !showMerchant && !s.scanned) {
+        TextButton(onClick = { showMerchant = true; onPad(false) }, modifier = Modifier.height(36.dp), contentPadding = PaddingValues(0.dp)) {
+            Text("＋  " + stringResource(R.string.add_merchant), style = sans(13), color = c.muted)
+        }
+    } else {
+        val requester = remember { FocusRequester() }
+        FieldBox(stringResource(R.string.add_merchant), s.merchant, onMerchant,
+            Modifier.focusRequester(requester).onFocusChanged { if (it.hasFocus) onPad(false) })
+        LaunchedEffect(showMerchant) { if (showMerchant) requester.requestFocus() }
+    }
     if (s.scanned && s.merchant.isBlank()) Text(stringResource(R.string.scan_merchant_missing), style = sans(13), color = c.orange)
     s.paymentSlip?.let { slip ->
         Text(stringResource(R.string.scan_ips_record), style = sans(13), color = c.muted)
@@ -248,7 +298,9 @@ private fun Fields(
     if (s.bill != null) {
         app.kinjar.ui.theme.DangerLink(stringResource(R.string.add_skip_bill), onClick = onSkip)
     }
-    if (s.editing != null) {
+    if (s.hasRepayments) {
+        Text(stringResource(R.string.entry_locked), color = c.muted, style = sans(13))
+    } else if (s.editing != null) {
         app.kinjar.ui.theme.DangerLink(stringResource(if (s.editing.source == TransactionSource.RECEIPT) R.string.receipt_delete else R.string.audit_finance_delete),
             enabled = !s.saving && !s.stale, onClick = onDelete)
     }

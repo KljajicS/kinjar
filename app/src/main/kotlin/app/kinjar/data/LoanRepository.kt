@@ -29,7 +29,7 @@ data class LoanBook(
 
     fun linkCandidates(loan: Loan, today: LocalDate): List<Transaction> {
         val linked = payments.mapTo(HashSet()) { it.transactionId }
-        return transactions.filter { it.type == TransactionType.EXPENSE && it.id !in linked && it.date >= loan.start && it.date <= today }
+        return transactions.filter { it.type == TransactionType.EXPENSE && it.reimbursement == null && it.id !in linked && it.date >= loan.start && it.date <= today }
             .sortedByDescending { it.date }
     }
 
@@ -122,6 +122,7 @@ class LoanRepository(private val db: KinjarDb, private val store: EventStore, pr
         val events = (if (linkExisting) emptyList() else listOf(TransactionAdded(transaction))) + LoanPaymentAdded(payment)
         store.appendAll(events, skipIf = { recorded(payment, transaction) }) {
             val target = loan(payment.loanId)
+            require(transaction.reimbursement == null) { "Expense already tracked for reimbursement" }
             require(!target.archived && transaction.type == TransactionType.EXPENSE && transaction.id == payment.transactionId)
             require(transaction.date >= target.start && transaction.date <= clock.today())
             requireUnlinked(transaction.id)

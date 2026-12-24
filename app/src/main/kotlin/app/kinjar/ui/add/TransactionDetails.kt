@@ -16,6 +16,11 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import app.kinjar.ui.refund.RefundSheet
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLocale
@@ -92,6 +97,22 @@ internal fun TransactionDetails(s: AddState, onClose: () -> Unit, onEdit: () -> 
                         Text(transaction.note, style = sans(14), color = c.text)
                     }
                 }
+            }
+            if (transaction.allocations.isNotEmpty()) {
+                val allocated = transaction.allocations.values.reduce { a, b -> a + b }
+                DetailRow(stringResource(R.string.overview_payment), "${formatAmount(allocated, locale = locale)} ${allocated.currency}")
+            }
+            transaction.reimbursement?.let { claim ->
+                val left = s.outstanding ?: claim.expected
+                var open by rememberSaveable { mutableStateOf(false) }
+                OutlinedBox(Modifier.fillMaxWidth()) {
+                    DetailRow(claim.payer, "${formatAmount(claim.expected, locale = locale)} ${claim.expected.currency}")
+                    if (left.isZero) Text(stringResource(R.string.entry_repaid), style = sans(14), color = c.green)
+                    else if (transaction.date <= s.today) TextButton(onClick = { open = true }) {
+                        Text(stringResource(R.string.entry_pending, formatAmount(left, locale = locale), left.currency.name), color = c.primary)
+                    }
+                }
+                if (open) RefundSheet(onDismiss = { open = false }, expenseId = transaction.id)
             }
             s.savedReceipt?.let { ReceiptDetails(it, initiallyExpanded = true, showOpenAction = false) }
             if (s.loanLocked) Text(stringResource(R.string.audit_finance_loan_locked), style = sans(13), color = c.muted)

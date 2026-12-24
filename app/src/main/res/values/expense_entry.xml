@@ -1,0 +1,28 @@
+<resources>
+    <string name="entry_erase">Delete last digit</string>
+    <string name="entry_all">All  ›</string>
+    <string name="entry_categories">All categories</string>
+    <string name="entry_refund">Paid back by…</string>
+    <string name="entry_invalid">Enter a positive amount up to the purchase total.</string>
+    <string name="entry_who">Who will pay you back?</string>
+    <string name="entry_new">Add</string>
+    <string name="entry_name">Person or company</string>
+    <string name="entry_paid">Paid · %1$s %2$s</string>
+    <string name="entry_how_much">How much will they repay?</string>
+    <string name="entry_full">Full amount</string>
+    <string name="entry_mine">My share · %1$s %2$s</string>
+    <string name="entry_confirm">Confirm</string>
+    <string name="entry_remove">Remove reimbursement</string>
+    <string name="entry_locked">Unlink repayments before changing the reimbursement or deleting this expense.</string>
+    <string name="entry_repaid">Repaid</string>
+    <string name="entry_pending">Pending · %1$s %2$s  ›</string>
+    <string name="entry_unlink">Unlink all reimbursements</string>
+    <string name="entry_relink">Keep reimbursements linked</string>
+    <string name="entry_unlink_notice">Saving will count this whole payment as income and reopen the linked expenses.</string>
+    <string name="entry_project_conflict">A project already tracks this reimbursement. Remove the project link first.</string>
+    <string name="overview_refunds">Reimbursements</string>
+    <string name="entry_manage">Manage</string>
+    <string name="entry_done">Done</string>
+    <string name="entry_hide">Remove</string>
+    <string name="entry_hide_hint">Removes the suggestion on this device. Existing expenses and repayments stay unchanged.</string>
+</resources>

@@ -45,7 +45,7 @@ object InsightsCalculator {
     }
 
     fun summarize(today: LocalDate, month: YearMonth, transactions: List<Transaction>, rates: Rates): InsightsSummary {
-        val posted = transactions.filter { it.date <= today }
+        val posted = transactions.filter { it.date <= today }.personalTransactions()
         val current = YearMonth.from(today)
         val first = posted.minOfOrNull { YearMonth.from(it.date) }?.coerceAtMost(current) ?: current
         val expenses = posted.filter { it.type == TransactionType.EXPENSE }
@@ -82,8 +82,8 @@ object InsightsCalculator {
     /** Posted expenses behind [slice]; the unnamed slice holds everything outside the named ones. */
     fun drilldown(today: LocalDate, summary: InsightsSummary, slice: Slice, transactions: List<Transaction>): List<Transaction> {
         val named = summary.slices.mapNotNull { it.categoryId }.toSet()
-        return transactions
-            .filter { it.date <= today && it.type == TransactionType.EXPENSE && YearMonth.from(it.date) == summary.month }
+        return transactions.filter { it.date <= today }.personalTransactions()
+            .filter { it.type == TransactionType.EXPENSE && YearMonth.from(it.date) == summary.month }
             .filter { if (slice.categoryId != null) it.categoryId == slice.categoryId else it.categoryId !in named }
             .sortedWith(compareByDescending<Transaction> { it.date }.thenByDescending { it.id })
     }

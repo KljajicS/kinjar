@@ -36,6 +36,10 @@ import app.kinjar.domain.EventJson
 import app.kinjar.domain.ExchangeRateSnapshot
 import app.kinjar.ui.parseMoneyInput
 import app.kinjar.domain.Money
+import app.kinjar.domain.Reimbursement
+import app.kinjar.domain.outstandingByExpense
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.flowOn
 import app.kinjar.domain.Transaction
 import app.kinjar.domain.Receipt
 import app.kinjar.domain.TransactionSource
@@ -86,9 +90,37 @@ data class AddState(
     /** A typed received amount was dropped because the currencies changed. */
     val receivedReset: Boolean = false,
     val balances: Map<String, Money> = emptyMap(),
+    val suggestions: ExpenseSuggestions = ExpenseSuggestions(),
+    val refundPayer: String? = null,
+    /** Null tracks the entire purchase, even as the amount changes. */
+    val refundPart: String? = null,
+    val outstanding: Money? = null,
+    val firstRepayment: LocalDate? = null,
+    val lastPurchase: LocalDate? = null,
+    val unlink: Boolean = false,
 ) {
+    val reimbursement: Reimbursement? get() {
+        val name = refundPayer?.takeIf { type == TransactionType.EXPENSE && it.isNotBlank() && it.length <= 100 } ?: return null
+        val total = amount.value ?: return null
+        val expected = if (refundPart == null) total else AmountInput().edit(refundPart).value?.takeIf { it <= total } ?: return null
+        return Reimbursement(name, Money.of(expected, currency))
+    }
+    val hasRepayments: Boolean get() = firstRepayment != null
+    val invalidRefundDate: Boolean get() = !unlink && (
+        (firstRepayment != null && date > firstRepayment) ||
+            (!editing?.allocations.isNullOrEmpty() && (date > today || (lastPurchase != null && date < lastPurchase)))
+        )
+    private val refundValid: Boolean get() {
+        if (invalidRefundDate) return false
+        if (type == TransactionType.EXPENSE && refundPayer != null && reimbursement == null) return false
+        if (hasRepayments && reimbursement != editing?.reimbursement) return false
+        if (unlink) return true
+        val allocations = editing?.allocations?.values?.takeIf { it.isNotEmpty() } ?: return true
+        val total = amount.value ?: return false
+        return type == TransactionType.INCOME && allocations.all { it.currency == currency } && allocations.sumOf { it.amount } <= total
+    }
     val scanned: Boolean get() = receipt != null || paymentSlip != null
-    val typeLocked: Boolean get() = bill != null || scanned || (editing != null && editing.source != TransactionSource.MANUAL)
+    val typeLocked: Boolean get() = hasRepayments || !editing?.allocations.isNullOrEmpty() || bill != null || scanned || (editing != null && editing.source != TransactionSource.MANUAL)
     val rsdOnly: Boolean get() = scanned || editing?.source == TransactionSource.RECEIPT
     val billInFuture: Boolean get() = editing?.source == TransactionSource.RECURRING && date > today
 
@@ -116,7 +148,7 @@ data class AddState(
         else -> null
     }
 
-    val canSave: Boolean get() = !loading && !loadFailed && !saving && !saved && !missing && !loanLocked && !stale && amount.value != null && accountId != null && error == null &&
+    val canSave: Boolean get() = refundValid && !loading && !loadFailed && !saving && !saved && !missing && !loanLocked && !stale && amount.value != null && accountId != null && error == null &&
         accounts.any { it.id == accountId && !it.archived && it.currency == currency } &&
         (!rsdOnly || currency == Currency.RSD) && !billInFuture &&
         (!scanned || merchant.isNotBlank()) &&
@@ -127,7 +159,15 @@ data class AddState(
 
 enum class ReceivedSource { NBS, OVERRIDE, MANUAL, SAVED, MISSING }
 
-private data class Inputs(val accounts: List<Account>, val categories: List<Category>, val all: List<Category>, val rates: ExchangeRateSnapshot, val balances: Map<String, Money>)
+private data class Inputs(val accounts: List<Account>, val categories: List<Category>, val all: List<Category>, val rates: ExchangeRateSnapshot, val summary: EntrySummary)
+private data class EntrySummary(
+    val balances: Map<String, Money>,
+    val suggestions: ExpenseSuggestions,
+    val remaining: Map<String, Money>,
+    val firstRepayment: LocalDate?,
+    val lastPurchase: LocalDate?,
+    val today: LocalDate,
+)
 
 /** [nbsDate] is null when a saved rate override took part in the conversion. */
 data class ReceivedSuggestion(val money: Money, val nbsDate: LocalDate?)
@@ -189,7 +229,15 @@ class AddViewModel @Inject constructor(
                 if (_state.value.editing != null || _state.value.bill != null) accounts else preferences.visibleInAdd(accounts)
             }
             combine(selectableAccounts, repo.categories, repo.allCategories, repo.exchangeRates.snapshots,
-                repo.financial.map { it.home.balances }, ::Inputs).collect { (accounts, categories, all, rates, balances) ->
+                repo.financial.map {
+                    val editing = _state.value.editing
+                    EntrySummary(it.home.balances, ExpenseSuggestions.from(it.transactions, it.day),
+                        outstandingByExpense(it.transactions.filter { transaction -> transaction.date <= it.day }),
+                        editing?.let { tx -> it.transactions.filter { row -> tx.id in row.allocations }.minOfOrNull { row -> row.date } },
+                        editing?.takeIf { tx -> tx.allocations.isNotEmpty() }?.let { tx ->
+                            it.transactions.filter { row -> row.id in tx.allocations }.maxOfOrNull { row -> row.date }
+                        }, it.day)
+                }.flowOn(Dispatchers.Default), ::Inputs).collect { (accounts, categories, all, rates, summary) ->
                 val memberName = repo.currentMember()?.displayName.orEmpty()
                 val sortedCategories = categories.inTransactionOrder()
                 _state.update { s ->
@@ -197,7 +245,11 @@ class AddViewModel @Inject constructor(
                     val keepCategory = s.scanned || s.bill != null || s.editing != null || s.categoryId == null || pickable.any { it.id == s.categoryId }
                     val replacement = if (s.type == TransactionType.EXPENSE) pickable.firstOrNull()?.id else null
                     selectAccount(s.copy(categoryId = if (keepCategory) s.categoryId else replacement,
-                        paidByName = memberName, accounts = accounts, categories = sortedCategories, allCategories = all, rates = rates, balances = balances, loading = false))
+                        paidByName = memberName, accounts = accounts, categories = sortedCategories, allCategories = all, rates = rates,
+                        balances = summary.balances, suggestions = summary.suggestions,
+                        outstanding = s.editing?.let { summary.remaining[it.id] },
+                        firstRepayment = summary.firstRepayment, lastPurchase = summary.lastPurchase,
+                        today = summary.today, loading = false))
                 }
             }
         } catch (e: CancellationException) {
@@ -246,7 +298,9 @@ class AddViewModel @Inject constructor(
             it.copy(
                 type = t.type, amount = AmountInput(t.money.amount.stripTrailingZeros().toPlainString()), currency = t.money.currency,
                 categoryId = t.categoryId, accountId = t.accountId, toAccountId = t.toAccountId, date = t.date, merchant = t.merchant,
-                editing = t, bill = null, loanLocked = locked, savedReceipt = savedReceipt, stale = false, saveError = null,
+                refundPayer = t.reimbursement?.payer,
+                refundPart = t.reimbursement?.expected?.takeIf { value -> value != t.money }?.amount?.stripTrailingZeros()?.toPlainString(),
+                editing = t, unlink = false, bill = null, loanLocked = locked, savedReceipt = savedReceipt, stale = false, saveError = null,
                 // The stored amount is what arrived; recomputing it from today's rate would rewrite history.
                 receivedText = t.received?.amount?.stripTrailingZeros()?.toPlainString().orEmpty(), receivedManual = t.received != null,
                 receivedPair = t.received?.let { t.money.currency to it.currency }, receivedReset = false,
@@ -292,6 +346,9 @@ class AddViewModel @Inject constructor(
             DRAFT_KEYS.forEach { savedState.remove<Any>(it) }
             return
         }
+        savedState[DRAFT_UNLINK] = s.unlink
+        savedState[DRAFT_PAYER] = s.refundPayer
+        savedState[DRAFT_PART] = s.refundPart
         savedState[DRAFT_TYPE] = s.type.name
         savedState[DRAFT_AMOUNT] = s.amount.text
         savedState[DRAFT_CATEGORY] = s.categoryId
@@ -324,6 +381,9 @@ class AddViewModel @Inject constructor(
         val receivedText = savedState.get<String>(DRAFT_RECEIVED)
             ?.takeIf { type == TransactionType.TRANSFER && receivedPair != null && parseMoneyInput(it, receivedPair.second)?.isZero == false }
         val restored = s.copy(
+            unlink = savedState.get<Boolean>(DRAFT_UNLINK) == true,
+            refundPayer = if (savedState.contains(DRAFT_PAYER)) savedState[DRAFT_PAYER] else s.refundPayer,
+            refundPart = if (savedState.contains(DRAFT_PART)) savedState[DRAFT_PART] else s.refundPart,
             type = type,
             amount = savedState.get<String>(DRAFT_AMOUNT).orEmpty().fold(AmountInput()) { input, key -> input.press(key) },
             categoryId = savedState.get<String>(DRAFT_CATEGORY),
@@ -345,7 +405,7 @@ class AddViewModel @Inject constructor(
     private fun matches(s: AddState, transaction: Transaction): Boolean = s.type == transaction.type &&
         s.currency == transaction.money.currency && s.amount.value?.compareTo(transaction.money.amount) == 0 &&
         s.categoryId == transaction.categoryId && s.accountId == transaction.accountId && s.toAccountId == transaction.toAccountId &&
-        s.date == transaction.date && s.merchant == transaction.merchant && sameReceived(s, transaction.received)
+        !s.unlink && s.reimbursement == transaction.reimbursement && s.date == transaction.date && s.merchant == transaction.merchant && sameReceived(s, transaction.received)
 
     /** Compared without account currencies, so it also holds while a restored draft waits for accounts to load. */
     private fun sameReceived(s: AddState, received: Money?): Boolean =
@@ -416,7 +476,7 @@ class AddViewModel @Inject constructor(
         categoryChoices.clear()
         _state.update { s ->
             selectAccount(AddState(date = clock.today(), accounts = s.accounts, categories = s.categories, allCategories = s.allCategories,
-                rates = s.rates, paidByName = s.paidByName))
+                rates = s.rates, suggestions = s.suggestions, balances = s.balances, paidByName = s.paidByName))
         }
     }
 
@@ -436,6 +496,15 @@ class AddViewModel @Inject constructor(
             }
         }
     }
+    fun toggleUnlink() = _state.update { s ->
+        if (s.editing?.allocations.isNullOrEmpty()) s else s.copy(unlink = !s.unlink)
+    }
+
+    fun setRefund(payer: String?, part: String?) = _state.update { s ->
+        if (s.hasRepayments || s.type != TransactionType.EXPENSE) s
+        else s.copy(refundPayer = payer?.trim(), refundPart = if (payer == null) null else part)
+    }
+
     fun setAmount(text: String) = _state.update { it.copy(amount = it.amount.edit(text)) }
     fun setCategory(id: String?) = _state.update { it.copy(categoryId = id) }
     fun setDate(date: LocalDate) = _state.update { if (it.bill != null) it else it.copy(date = date) }
@@ -465,8 +534,9 @@ class AddViewModel @Inject constructor(
                 val original = s.editing
                 if (original != null) {
                     repo.edit(original.copy(
+                        allocations = if (s.unlink) emptyMap() else original.allocations,
                         type = s.type, money = Money.of(amount, s.currency), accountId = accountId, toAccountId = toAccountId,
-                        categoryId = categoryId, date = s.date, merchant = s.merchant.trim(), received = s.received,
+                        categoryId = categoryId, date = s.date, merchant = s.merchant.trim(), received = s.received, reimbursement = s.reimbursement,
                     ), expected = original)
                 } else {
                     val member = requireNotNull(repo.currentMember())
@@ -486,7 +556,7 @@ class AddViewModel @Inject constructor(
                             s.bill != null -> TransactionSource.RECURRING
                             else -> TransactionSource.MANUAL
                         },
-                        received = s.received,
+                        received = s.received, reimbursement = s.reimbursement,
                     )
                     if (s.receipt != null) repo.addReceipt(transaction, s.receipt) else repo.add(transaction)
                     savedId = transaction.id
@@ -504,6 +574,7 @@ class AddViewModel @Inject constructor(
                     is DuplicateReceipt -> R.string.scan_duplicate
                     is InvalidReceiptAccount -> R.string.scan_rsd_account
                     is InvalidReceiptCategory -> R.string.scan_category_changed
+                    is app.kinjar.data.ProjectReimbursementConflict -> R.string.entry_project_conflict
                     is RelatedSyncConflict -> R.string.write_sync_conflict
                     else -> R.string.add_save_failed
                 }
@@ -526,7 +597,7 @@ class AddViewModel @Inject constructor(
     fun delete() {
         val s = _state.value
         val original = s.editing ?: return
-        if (s.loading || s.loadFailed || s.saving || s.saved || s.loanLocked || s.stale) return
+        if (s.loading || s.loadFailed || s.saving || s.saved || s.loanLocked || s.hasRepayments || s.stale) return
         _state.update { it.copy(saving = true, saveError = null) }
         viewModelScope.launch {
             try {
@@ -570,6 +641,9 @@ class AddViewModel @Inject constructor(
     }
 
     private companion object {
+        const val DRAFT_UNLINK = "draft.unlink"
+        const val DRAFT_PAYER = "draft.refundPayer"
+        const val DRAFT_PART = "draft.refundPart"
         const val DRAFT_TYPE = "draft.type"
         const val DRAFT_AMOUNT = "draft.amount"
         const val DRAFT_CATEGORY = "draft.category"
@@ -580,7 +654,7 @@ class AddViewModel @Inject constructor(
         const val DRAFT_BASE = "draft.base"
         const val DRAFT_RECEIVED = "draft.received"
         const val DRAFT_RECEIVED_PAIR = "draft.receivedPair"
-        val DRAFT_KEYS = listOf(DRAFT_TYPE, DRAFT_AMOUNT, DRAFT_CATEGORY, DRAFT_ACCOUNT, DRAFT_TO, DRAFT_DATE, DRAFT_MERCHANT, DRAFT_BASE,
+        val DRAFT_KEYS = listOf(DRAFT_UNLINK, DRAFT_PAYER, DRAFT_PART, DRAFT_TYPE, DRAFT_AMOUNT, DRAFT_CATEGORY, DRAFT_ACCOUNT, DRAFT_TO, DRAFT_DATE, DRAFT_MERCHANT, DRAFT_BASE,
             DRAFT_RECEIVED, DRAFT_RECEIVED_PAIR)
         const val DEFAULT_EXPENSE = "cat-groceries"
         const val MAX_RECEIVED = 15

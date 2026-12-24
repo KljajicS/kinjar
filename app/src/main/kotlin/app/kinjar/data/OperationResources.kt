@@ -9,6 +9,7 @@ internal fun operationResources(events: List<Event>, db: KinjarDb): Map<String, 
     fun transaction(id: String) {
         write("transaction:$id")
         db.txQueries.byId(id).executeAsOneOrNull()?.let {
+            if (it.allocations != null) it.toDomain().allocations.keys.forEach { expense -> write("transaction:$expense") }
             read("account:${it.account_id}")
             it.to_account_id?.let { account -> read("account:$account") }
         }
@@ -17,6 +18,7 @@ internal fun operationResources(events: List<Event>, db: KinjarDb): Map<String, 
     }
     fun transaction(value: Transaction) {
         transaction(value.id)
+        value.allocations.keys.forEach { write("transaction:$it") }
         read("account:${value.accountId}")
         value.toAccountId?.let { read("account:$it") }
         value.categoryId?.let { read("category:$it") }

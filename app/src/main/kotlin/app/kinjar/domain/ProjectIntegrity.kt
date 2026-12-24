@@ -96,7 +96,19 @@ internal class ProjectIntegrity(
                 else -> Unit
             }
         }
-        if (strict) validate()
+        if (strict) {
+            validate()
+            validateReimbursementLinks(transactions)
+        }
+    }
+
+    fun validateReimbursementLinks(transactions: Map<String, Transaction>) {
+        require(costs.values.none { it.reimbursable && transactions[it.transactionId].tracksReimbursement() }) {
+            "Already tracking reimbursement for expense"
+        }
+        require(finances.values.none { finance ->
+            finance.payments().any { transactions[it.transactionId].tracksReimbursement() }
+        }) { "Payment already used for reimbursement" }
     }
 
     fun validate() {

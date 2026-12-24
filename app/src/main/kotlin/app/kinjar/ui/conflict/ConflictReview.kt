@@ -73,14 +73,15 @@ fun ConflictReview(state: ReviewState, review: TransactionReview, vm: Transactio
                 return@Column
             }
             Text(stringResource(R.string.conflict_body), style = BodyStyle, color = c.muted)
-            VersionCard(stringResource(R.string.conflict_current), review.current, state, null, !writes.busy && !state.failed) { keeping = CURRENT }
+            VersionCard(stringResource(R.string.conflict_current), review.current, state, null, !writes.busy && !state.failed,
+                review.linked.values.filter { review.transactionId in it.allocations }) { keeping = CURRENT }
             val otherPhone = stringResource(R.string.conflict_other_phone)
             val thisPhone = stringResource(R.string.conflict_this_phone)
             review.versions.forEach { v ->
                 val author = listOfNotNull(v.author ?: otherPhone.takeIf { !v.thisPhone }, thisPhone.takeIf { v.thisPhone },
                     time.format(v.madeAt.atZone(ZoneId.systemDefault()))).joinToString(" · ")
                 VersionCard(author, v.transaction, state, stringResource(R.string.conflict_cannot_apply).takeIf { !v.keepable }, !writes.busy && !state.failed,
-                    onKeep = if (v.keepable) ({ keeping = v.operationId }) else null)
+                    payments = v.payments, onKeep = if (v.keepable) ({ keeping = v.operationId }) else null)
             }
             Text(stringResource(R.string.conflict_edit_after), style = CaptionStyle, color = c.muted)
         }
@@ -118,7 +119,7 @@ fun ConflictCheckFailed(@StringRes message: Int, onRetry: () -> Unit) {
 }
 
 @Composable
-private fun VersionCard(label: String, t: Transaction?, state: ReviewState, note: String?, enabled: Boolean, onKeep: (() -> Unit)?) {
+private fun VersionCard(label: String, t: Transaction?, state: ReviewState, note: String?, enabled: Boolean, payments: List<Transaction>, onKeep: (() -> Unit)?) {
     val c = LocalColors.current
     val locale = LocalLocale.current.platformLocale
     OutlinedBox(Modifier.fillMaxWidth()) {
@@ -139,6 +140,26 @@ private fun VersionCard(label: String, t: Transaction?, state: ReviewState, note
             val account = listOfNotNull(state.accountNames[t.accountId], t.toAccountId?.let { state.accountNames[it] }).joinToString(" → ")
             Text(listOf(type, t.merchant, category.orEmpty(), account, formatDate(t.date, locale)).filter { it.isNotBlank() }.joinToString(" · "),
                 style = LabelStyle, color = c.muted)
+            t.reimbursement?.let { claim ->
+                Text(listOf(stringResource(R.string.overview_expected), claim.payer,
+                    "${formatAmount(claim.expected, locale = locale)} ${claim.expected.currency}").joinToString(" · "),
+                    style = LabelStyle, color = c.primary)
+                payments.forEach { payment ->
+                    val paid = payment.allocations.getValue(t.id)
+                    Text(listOfNotNull(stringResource(R.string.overview_payment), "${formatAmount(paid, locale = locale)} ${paid.currency}",
+                        state.accountNames[payment.accountId], formatDate(payment.date, locale)).joinToString(" · "),
+                        style = LabelStyle, color = c.primary)
+                }
+            }
+            t.allocations.forEach { (id, amount) ->
+                val expense = state.review?.linked?.get(id)
+                val name = expense?.merchant?.ifBlank { expense.note }?.ifBlank { null }
+                    ?: expense?.categoryId?.let { categoryDisplayName(it, state.categoryNames[it]) }
+                    ?: id.takeLast(8)
+                Text(listOfNotNull(expense?.reimbursement?.payer, name, expense?.let { formatDate(it.date, locale) },
+                    "${formatAmount(amount, locale = locale)} ${amount.currency}").joinToString(" · "),
+                    style = LabelStyle, color = c.primary)
+            }
         }
         note?.let { Text(it, style = CaptionStyle, color = c.orange) }
         if (onKeep != null) TextButton(onClick = onKeep, enabled = enabled) { Text(stringResource(R.string.conflict_keep), color = c.primary) }

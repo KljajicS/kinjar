@@ -1,5 +1,11 @@
 package app.kinjar.data
 
+import app.kinjar.domain.outstandingByExpense
+import app.kinjar.domain.personalAmount
+import app.kinjar.domain.tracksReimbursement
+import app.kinjar.domain.validateReimbursements
+import app.kinjar.domain.ProjectCost
+import app.kinjar.domain.ProjectFinance
 import app.kinjar.domain.bankMovement
 import app.kinjar.domain.BankBalanceAction
 import app.kinjar.domain.BankBalanceCheckpoint
@@ -77,6 +83,7 @@ data class RecentTx(val transaction: Transaction, val categoryName: String?, val
 /** Another active category of the same kind already has this name, ignoring case and surrounding spaces. */
 class DuplicateCategoryName : IllegalArgumentException("Category name already used")
 class DuplicateReceipt : IllegalStateException("Receipt already saved")
+class ProjectReimbursementConflict : IllegalArgumentException("Reimbursement already linked to a project")
 class InvalidReceiptAccount : IllegalStateException("Receipt requires an active RSD account")
 class InvalidReceiptCategory : IllegalStateException("Category no longer available")
 /** The stored transaction no longer matches the one the editor showed; saving would overwrite a change it never saw. */
@@ -320,12 +327,42 @@ class BudgetRepository(
         }
     }
 
+    /** Verify the exact claims and balances shown in the sheet while holding the event-store write lock. */
+    suspend fun recordReimbursement(
+        payment: Transaction,
+        expectedExpenses: List<Transaction>,
+        expectedOutstanding: Map<String, Money>,
+        existing: Transaction? = null,
+    ) {
+        require(payment.allocations.isNotEmpty() && payment.source == TransactionSource.MANUAL)
+        val event = if (existing == null) TransactionAdded(payment) else TransactionEdited(payment)
+        store.append(event) {
+            loans.requireUnlinked(payment.id)
+            if (existing == null) {
+                require(storedTransaction(payment.id) == null && payment.personalAmount.isZero)
+                require(payment.paidBy == currentMemberRow()?.id)
+            } else {
+                require(existing.allocations.isEmpty() && payment.copy(allocations = emptyMap()) == existing)
+                requireUnchanged(existing, storedTransaction(payment.id))
+            }
+            val claims = expectedExpenses.associateBy { it.id }
+            val rows = db.txQueries.reimbursementRows().executeAsList().map { it.toDomain() }
+            val byId = rows.associateBy { it.id }
+            val due = outstandingByExpense(rows)
+            payment.allocations.keys.forEach { id ->
+                requireUnchanged(requireNotNull(claims[id]), byId[id])
+                if (due[id] != expectedOutstanding[id]) throw StaleTransaction()
+            }
+            validateTransaction(payment)
+        }
+    }
+
     suspend fun saveBankDraft(alertId: String, t: Transaction, bankAccountId: String? = null, action: BankBalanceAction? = null) {
         store.appendBuilt {
             val alert = db.requirePendingBankAlert(alertId)
             require(t.type in setOf(TransactionType.EXPENSE, TransactionType.INCOME, TransactionType.TRANSFER))
             require(t.source == TransactionSource.MANUAL && t.paidBy == currentMemberRow()?.id)
-            require(t.type == TransactionType.TRANSFER || t.categoryId != null)
+            require(t.type == TransactionType.TRANSFER || t.categoryId != null || (t.allocations.isNotEmpty() && t.personalAmount.isZero))
             require(storedTransaction(t.id) == null)
             validateTransaction(t)
             val reconciliation = db.bankReviewEvents(alert, t, bankAccountId, action)
@@ -378,6 +415,7 @@ class BudgetRepository(
             require(deletionId == latestReceiptDeletion(db, t.id)) { "Receipt deletion changed; scan again" }
             val account = db.accountQueries.byId(t.accountId).executeAsOneOrNull()
             if (account == null || account.archived != 0L || account.currency != "RSD") throw InvalidReceiptAccount()
+            validateReimbursementChange(t.id, t)
             if (t.categoryId != null && runCatching { db.requireCategoryFor(t) }.isFailure) throw InvalidReceiptCategory()
         }
     }
@@ -413,6 +451,7 @@ class BudgetRepository(
         val account = db.accountQueries.byId(t.accountId).executeAsOneOrNull()
         require(account != null && account.archived == 0L && account.currency == t.money.currency.name) { "Account no longer available" }
         db.requireCategoryFor(t)
+        validateReimbursementChange(t.id, t)
         if (t.type == TransactionType.TRANSFER) {
             val destination = t.toAccountId?.let { db.accountQueries.byId(it).executeAsOneOrNull() }
             require(destination != null && destination.archived == 0L && destination.id != account.id) {
@@ -428,10 +467,32 @@ class BudgetRepository(
         store.append(TransactionDeleted(id)) {
             loans.requireUnlinked(id)
             if (expected != null) requireUnchanged(expected, storedTransaction(id))
+            validateReimbursementChange(id, null)
         }
     }
 
-    private fun storedTransaction(id: String): Transaction? = db.txQueries.all().executeAsList().firstOrNull { it.id == id }?.toDomain()
+    /** Runs inside the same write transaction as add/edit/delete, including bank inbox approval. */
+    private fun validateReimbursementChange(id: String, next: Transaction?) {
+        if (!next.tracksReimbursement() && !storedTransaction(id).tracksReimbursement()) return
+        // The sheet only shows posted payments. Future allocations would silently reserve its balance.
+        if (next != null && next.allocations.isNotEmpty()) require(next.date <= clock.today())
+        val rows = db.txQueries.reimbursementRows().executeAsList().associate { it.id to it.toDomain() }.toMutableMap()
+        // A payment can arrive after the editor opens without changing the expense row itself.
+        if (next != null && rows[id]?.reimbursement != next.reimbursement && rows.values.any { id in it.allocations }) {
+            throw StaleTransaction()
+        }
+        if (next == null) rows.remove(id) else rows[id] = next
+        validateReimbursements(rows)
+        if (!next.tracksReimbursement()) return
+        val projectCost = db.projectCostQueries.linkedTo(id).executeAsOneOrNull()
+            ?.let { db.projectCostQueries.byId(it).executeAsOneOrNull()?.payload }
+            ?.let { EventJson.decodeFromString<ProjectCost>(it) }
+        if (projectCost?.reimbursable == true || db.projectFinanceQueries.all().executeAsList().any { row ->
+                EventJson.decodeFromString<ProjectFinance>(row.payload).payments().any { it.transactionId == id }
+            }) throw ProjectReimbursementConflict()
+    }
+
+    private fun storedTransaction(id: String): Transaction? = db.txQueries.byId(id).executeAsOneOrNull()?.toDomain()
 
     private fun requireUnchanged(expected: Transaction, stored: Transaction?) {
         if (stored != expected) throw StaleTransaction()
@@ -448,21 +509,24 @@ class BudgetRepository(
     private fun MemberRow.toDomain() = Member(id, display_name, device_id)
     private fun Recent.toRecent() = RecentTx(
         transaction(id, type, amount, currency, account_id, to_account_id, category_id, date, note, merchant, paid_by, source,
-            received_amount, received_currency),
+            received_amount, received_currency, reimbursement, allocations),
         category_name, paid_by_name, category_icon,
     )
 }
 
 internal fun TxRow.toDomain(): Transaction = transaction(id, type, amount, currency, account_id, to_account_id, category_id, date, note,
-    merchant, paid_by, source, received_amount, received_currency)
+    merchant, paid_by, source, received_amount, received_currency, reimbursement, allocations)
 
 private fun transaction(
     id: String, type: String, amount: String, currency: String, accountId: String, toAccountId: String?, categoryId: String?,
     date: String, note: String, merchant: String, paidBy: String, source: String, receivedAmount: String?, receivedCurrency: String?,
+    reimbursement: String?, allocations: String?,
 ) = Transaction(
     id, TransactionType.valueOf(type), Money.of(amount, Currency.valueOf(currency)), accountId, toAccountId,
     categoryId, LocalDate.parse(date), note, merchant, paidBy, TransactionSource.valueOf(source),
     receivedAmount?.let { Money.of(it, Currency.valueOf(requireNotNull(receivedCurrency))) },
+    reimbursement?.let { EventJson.decodeFromString<app.kinjar.domain.Reimbursement>(it) },
+    allocations?.let { EventJson.decodeFromString<Map<String, Money>>(it) }.orEmpty(),
 )
 
 /**

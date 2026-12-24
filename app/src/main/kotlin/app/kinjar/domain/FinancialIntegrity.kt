@@ -74,11 +74,16 @@ class FinancialIntegrity private constructor(
                 else -> Unit
             }
         }
+        val hadClaim = changedTransactions.any { transactions[it].tracksReimbursement() }
         try {
             events.forEachIndexed { index, event -> apply(event, strict, ids[index]) }
             if (strict) {
                 validateTransactions(if (changedAccounts) transactions.values else changedTransactions.mapNotNull(transactions::get))
                 validateLoans()
+                if (hadClaim || changedTransactions.any { transactions[it].tracksReimbursement() }) {
+                    validateReimbursements(transactions)
+                    projectIntegrity.validateReimbursementLinks(transactions)
+                }
             }
             if (events.any { it is ProjectSaved || it is ProjectCategorySaved || it is ProjectCostSaved || it is ProjectCostRemoved || it is ProjectFinanceSaved }) {
                 val updated = projectIntegrity.copy()
@@ -94,6 +99,8 @@ class FinancialIntegrity private constructor(
     fun validate() {
         validateTransactions(transactions.values)
         validateLoans()
+        validateReimbursements(transactions)
+        projectIntegrity.validateReimbursementLinks(transactions)
         projectIntegrity.validate()
     }
 
@@ -108,7 +115,10 @@ class FinancialIntegrity private constructor(
     }
 
     private fun validateLoans() {
-        payments.values.forEach { require(it.loanId in loans) { "Unknown loan" } }
+        payments.values.forEach {
+            require(it.loanId in loans) { "Unknown loan" }
+            require(transactions[it.transactionId]?.reimbursement == null) { "Loan payment already tracked for reimbursement" }
+        }
         adjustments.values.forEach { require(it.loanId in loans) { "Unknown loan adjustment" } }
         loans.values.forEach { loan ->
             require(!LoanCalculator.balance(loan, payments.values.toList(), adjustments.values.toList(), transactions, LocalDate.MAX).invalidHistory) { "Invalid loan history" }

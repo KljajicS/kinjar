@@ -33,6 +33,7 @@ import app.kinjar.domain.Cadence
 import app.kinjar.domain.Currency
 import app.kinjar.domain.Loan
 import app.kinjar.domain.Money
+import app.kinjar.domain.Reimbursement
 import app.kinjar.domain.Receipt
 import app.kinjar.domain.RecurringRule
 import app.kinjar.domain.Transaction
@@ -373,5 +374,63 @@ class TransactionEditorTest {
         scan.prefillReceipt(Receipt("https://suf.purs.gov.rs/v/?vl=secret", "1", "INV-2", "Shop", clock.today(), rsd("10"), emptyList()), null)
         advanceUntilIdle()
         assertTrue(scanHandle.keys().none { it.startsWith("draft.") })
+    }
+
+    @Test fun `quick categories use the last ninety days and payer suggestions keep older names`() {
+        val today = clock.today()
+        val suggestions = ExpenseSuggestions.from(listOf(
+            tx("a").copy(date = today.minusDays(89), categoryId = "transport", reimbursement = Reimbursement("Tata", rsd("30"))),
+            tx("b").copy(date = today.minusDays(90), categoryId = "food", reimbursement = Reimbursement("Firma", rsd("50"))),
+            tx("c").copy(date = today.plusDays(1), categoryId = "food"),
+            tx("d").copy(date = today, categoryId = "transport", reimbursement = Reimbursement("TATA", rsd("10"))),
+            tx("e").copy(type = TransactionType.INCOME),
+        ), today)
+        assertEquals(mapOf("transport" to 2), suggestions.frequency)
+        assertEquals(listOf("TATA", "Firma"), suggestions.payers)
+    }
+
+    @Test fun `a past expense supports full and partial reimbursement and a restored draft`() = runTest(dispatcher) {
+        seed()
+        repo.add(tx("purchase"))
+        val handle = SavedStateHandle(mapOf("id" to "purchase"))
+        val vm = editor("purchase", handle)
+        vm.setRefund(" Firma ", null)
+        vm.setAmount("125")
+        assertEquals(Reimbursement("Firma", rsd("125")), vm.state.value.reimbursement)
+        vm.setRefund("Tata", "126")
+        assertFalse(vm.state.value.canSave)
+        vm.setRefund("Tata", "80")
+        advanceUntilIdle()
+        val restored = editor("purchase", handle)
+        assertEquals(Reimbursement("Tata", rsd("80")), restored.state.value.reimbursement)
+        restored.save()
+        restored.state.first { it.saved }
+        assertEquals(Reimbursement("Tata", rsd("80")), repo.transaction("purchase")?.reimbursement)
+    }
+
+    @Test fun `a payment locks the claim until unlinked without removing the income`() = runTest(dispatcher) {
+        seed()
+        repo.add(tx("purchase").copy(reimbursement = Reimbursement("Firma", rsd("100"))))
+        val payment = tx("payment").copy(type = TransactionType.INCOME, categoryId = null, allocations = mapOf("purchase" to rsd("60")))
+        repo.add(payment)
+        val claim = editor("purchase")
+        assertEquals(rsd("40"), claim.state.value.outstanding)
+        claim.setRefund(null, null)
+        assertEquals("Firma", claim.state.value.refundPayer)
+        val income = editor("payment")
+        claim.setDate(payment.date.plusDays(1))
+        assertFalse(claim.state.value.canSave)
+        income.setDate(payment.date.minusDays(1))
+        assertFalse(income.state.value.canSave)
+        income.setDate(clock.today().plusDays(1))
+        assertFalse(income.state.value.canSave)
+        income.setDate(clock.today())
+        assertTrue(income.state.value.canSave)
+        income.setDate(payment.date)
+        income.toggleUnlink()
+        income.save()
+        income.state.first { it.saved }
+        assertEquals(payment.copy(allocations = emptyMap()), repo.transaction("payment"))
+        claim.state.first { it.outstanding == rsd("100") }
     }
 }

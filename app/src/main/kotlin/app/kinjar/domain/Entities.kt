@@ -64,9 +64,20 @@ data class Transaction(
     val paidBy: String,
     val source: TransactionSource,
     @EncodeDefault(EncodeDefault.Mode.NEVER) val received: Money? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val reimbursement: Reimbursement? = null,
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val allocations: Map<String, Money> = emptyMap(),
 ) {
     init {
         require(!money.isNegative && !money.isZero) { "Transaction amount must be positive" }
+        reimbursement?.let {
+            require(type == TransactionType.EXPENSE && it.expected.currency == money.currency && it.expected.amount <= money.amount)
+        }
+        if (allocations.isNotEmpty()) {
+            require(type == TransactionType.INCOME && allocations.size <= 200)
+            require(allocations.keys.all { it.isNotBlank() && it.length <= 128 && it != id })
+            require(allocations.values.all { it.currency == money.currency && !it.isNegative && !it.isZero })
+            require(!personalAmount.isNegative) { "Allocations exceed payment" }
+        }
         received?.let {
             require(type == TransactionType.TRANSFER) { "Only transfers receive another amount" }
             require(!it.isNegative && !it.isZero) { "Received amount must be positive" }

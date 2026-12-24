@@ -106,7 +106,7 @@ fun ScanScreen(onClose: () -> Unit, onSaved: () -> Unit, onManual: () -> Unit, o
 
     if (editing && draft.scanned) {
         AddContent(draft, { editing = false }, add::setType, add::setAmount, add::setCategory, add::setAccount,
-            add::setToAccount, add::setDate, add::setMerchant, add::skip, { save(false) }, onRetry = add::retryLoad)
+            add::setToAccount, add::setDate, add::setMerchant, add::skip, { save(false) }, onRetry = add::retryLoad, onRefund = add::setRefund)
         return
     }
 
