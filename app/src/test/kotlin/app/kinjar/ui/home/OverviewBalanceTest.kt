@@ -11,6 +11,8 @@ import app.kinjar.domain.Transaction
 import app.kinjar.domain.TransactionSource
 import app.kinjar.domain.TransactionType
 import app.kinjar.domain.outstandingByExpense
+import app.kinjar.ui.refund.PendingTotals
+import app.kinjar.ui.refund.pendingTotals
 import java.time.LocalDate
 import java.time.YearMonth
 import org.junit.Assert.assertEquals

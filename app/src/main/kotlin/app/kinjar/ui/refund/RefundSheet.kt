@@ -61,16 +61,8 @@ internal fun RefundSheet(onDismiss: () -> Unit, expenseId: String? = null, vm: R
                 group == null && selected == null && d.groups.isNotEmpty() -> {
                     Text(stringResource(R.string.refund_open), style = SectionStyle, color = c.text)
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        items(d.groups) { g ->
-                            OutlinedBox(Modifier.fillMaxWidth(), onClick = { selected = g.claims.first().expense.id }) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Column(Modifier.weight(1f)) {
-                                        Text(g.payer, style = BodyStyle, color = c.text)
-                                        Text(stringResource(R.string.refund_count, g.claims.size), style = CaptionStyle, color = c.muted)
-                                    }
-                                    Text(g.total.label() + "  ›", color = c.primary, style = mono(15))
-                                }
-                            }
+                        items(d.payers, key = { it.payer.lowercase() }) { payer ->
+                            PayerCard(payer) { selected = it.claims.first().expense.id }
                         }
                     }
                 }
@@ -78,6 +70,42 @@ internal fun RefundSheet(onDismiss: () -> Unit, expenseId: String? = null, vm: R
                 else -> key(selected) {
                     RefundForm(d, group, expenseId, write,
                         onBack = { selected = null; vm.write.value = RefundWrite.READY }, save = vm::save)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PayerCard(refund: PayerRefund, onSelect: (RefundGroup) -> Unit) {
+    val c = LocalColors.current
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    OutlinedBox(Modifier.fillMaxWidth(), onClick = {
+        val single = refund.groups.singleOrNull()
+        if (single != null) onSelect(single) else expanded = !expanded
+    }) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(refund.payer, style = BodyStyle, color = c.text)
+                Text(stringResource(R.string.refund_count, refund.count), style = CaptionStyle, color = c.muted)
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                val eur = refund.totals.estimateEur
+                if (eur != null) {
+                    Text(eur.label(), style = mono(15), color = c.primary)
+                    Text("≈ " + refund.totals.amounts.single().label(), style = mono(14), color = c.muted)
+                } else {
+                    refund.totals.amounts.forEach { Text(it.label(), style = mono(15), color = c.primary) }
+                }
+            }
+            Text(if (expanded) "⌄" else "›", Modifier.padding(start = 12.dp), color = c.primary)
+        }
+        if (expanded && refund.groups.size > 1) {
+            HorizontalDivider(Modifier.padding(vertical = 8.dp), color = c.border)
+            Text(stringResource(R.string.refund_currency), style = CaptionStyle, color = c.muted)
+            refund.groups.forEach { group ->
+                TextButton(onClick = { onSelect(group) }, modifier = Modifier.fillMaxWidth()) {
+                    Text(group.total.label(), style = mono(15), color = c.primary)
                 }
             }
         }
@@ -144,7 +172,7 @@ private fun RefundForm(
             if (!typing) { typing = true; text = "" }
         }) {
             Text(stringResource(R.string.refund_received), style = CaptionStyle, color = c.muted)
-            Text(if (typing) raw.replace('.', java.text.DecimalFormatSymbols(locale).decimalSeparator) + " " + group.currency
+            Text(if (typing) raw.replace('.', java.text.DecimalFormatSymbols(locale).decimalSeparator) + " " + group.currency.name
                 else amount?.label() ?: "—", style = mono(23), color = c.text)
         }
         if (typing) {

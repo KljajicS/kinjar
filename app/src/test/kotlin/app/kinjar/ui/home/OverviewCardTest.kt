@@ -3,6 +3,8 @@ package app.kinjar.ui.home
 import app.kinjar.domain.Currency
 import app.kinjar.domain.Money
 import app.kinjar.domain.Rates
+import app.kinjar.ui.refund.PendingTotals
+import app.kinjar.ui.refund.pendingTotals
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

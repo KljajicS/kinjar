@@ -76,6 +76,23 @@ class RefundFlowTest {
         }
     }
 
+    @Test fun payerTotalsCombineRemainingClaimsInBothCurrencies() {
+        val euros = Money.of("25", Currency.EUR)
+        val foreign = first.copy(id = "e", money = euros, reimbursement = Reimbursement("FIRMA", euros))
+        val other = first.copy(id = "z", reimbursement = Reimbursement("Tabby", rsd("50")))
+        val groups = refundGroups(rows + payment + foreign + other, later)
+        val payers = refundsByPayer(groups, Rates.EMPTY.plus(Currency.EUR, "100".toBigDecimal()))
+        assertEquals(2, payers.size)
+        val firm = payers.single { it.payer.equals("Firma", ignoreCase = true) }
+        assertEquals(2, firm.count)
+        assertEquals(listOf(Currency.EUR, Currency.RSD), firm.groups.map { it.currency })
+        assertEquals(PendingTotals(listOf(rsd("3200")), Money.of("32", Currency.EUR)), firm.totals)
+        assertEquals(listOf(rsd("50")), payers.single { it.payer == "Tabby" }.totals.amounts)
+        val native = refundsByPayer(firm.groups, Rates.EMPTY).single().totals
+        assertEquals(setOf(rsd("700"), euros), native.amounts.toSet())
+        assertEquals(null, native.estimateEur)
+    }
+
     @Test fun mixedCurrenciesStaySeparateEvenForSamePayer() {
         val euros = Money.of("25", Currency.EUR)
         val other = first.copy(id = "e", money = euros, reimbursement = Reimbursement("Firma", euros))

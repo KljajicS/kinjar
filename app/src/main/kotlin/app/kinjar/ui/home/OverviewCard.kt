@@ -33,8 +33,9 @@ import androidx.compose.ui.unit.em
 import app.kinjar.R
 import app.kinjar.domain.Currency
 import app.kinjar.domain.Money
-import app.kinjar.domain.Rates
 import app.kinjar.ui.formatAmount
+import app.kinjar.ui.refund.PendingTotals
+import app.kinjar.ui.refund.pendingTotals
 import app.kinjar.ui.theme.CaptionStyle
 import app.kinjar.ui.theme.LabelStyle
 import app.kinjar.ui.theme.LocalColors
@@ -42,22 +43,8 @@ import app.kinjar.ui.theme.mono
 import app.kinjar.ui.theme.sans
 import java.util.Locale
 
-internal data class PendingTotals(val amounts: List<Money>, val estimateEur: Money? = null)
-
-/** Keep the native breakdown if a missing exchange rate would make the total misleading. */
-internal fun pendingTotals(outstanding: Collection<Money>, rates: Rates): PendingTotals {
-    val native = outstanding.filter { it.amount.signum() > 0 }.groupBy { it.currency }
-        .map { (_, amounts) -> amounts.reduce(Money::plus) }
-    if (native.isEmpty()) return PendingTotals(emptyList())
-    fun total(target: Currency): Money? = native.fold(Money.zero(target)) { sum, amount ->
-        sum + (rates.convert(amount, target) ?: return null)
-    }
-    val rsd = total(Currency.RSD) ?: return PendingTotals(native)
-    return PendingTotals(listOf(rsd), total(Currency.EUR))
-}
-
 private fun Money.label(locale: Locale) =
-    "${formatAmount(this, locale = locale)} ${if (currency == Currency.EUR) "€" else currency.name}"
+    "${formatAmount(this, locale = locale)} ${currency.name}"
 
 @Composable
 internal fun OverviewCard(s: HomeState, locale: Locale) {
